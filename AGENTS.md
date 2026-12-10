@@ -55,7 +55,7 @@ Always use `.venv/bin/python`.
 
 Local analysis is DuckDB on `data/pde.duckdb`: views over `data/refined`. Do not kill an interactive `duckdb` session that holds that file. Parquet can still be written. `check` reads parquet.
 
-The downloadable DuckDB file is specified in the schema contract. Until that contract lands, the file is forthcoming. Do not document or build the website’s download database in its place.
+The downloadable DuckDB file is `data/download/pde.duckdb`: the same views, reading `PDE_PARQUET_URL`. `pa_edu/database.py` is the one writer for both files, and the data service serves it at `/pde.duckdb`. Do not document or build the website’s download database in its place.
 
 ## Working agreements
 

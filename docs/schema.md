@@ -296,7 +296,7 @@ Sum `annual_salary`. One row is one person at one LEA in one year. `row_rule` is
 
 ## Views
 
-A view ships because it names a published grain or attaches a label. A view that adds a parent account to its children, or budget to actuals, does not ship. No new view is added in this version except `dataset`, which is build metadata and is created by the change that builds the DuckDB files.
+A view ships because it names a published grain or attaches a label. A view that adds a parent account to its children, or budget to actuals, does not ship. No new view is added in this version except `dataset`, which is build metadata. The DuckDB writer, `pa_edu/database.py`, creates it after `sql/portal.sql`.
 
 ### One view per parquet table
 
@@ -323,29 +323,33 @@ Fund `10` of `afr_expenditure`. `sql/model.sql` owns this view. `sql/portal.sql`
 
 ### `dataset`
 
-One row. Build metadata, not a fact table. No `aun` and no `document_id`.
+One row. Build metadata, not a fact table. No `aun` and no `document_id`. It is not a `refine.COLUMNS` entry and it is not in `sql/*.sql`. The writer adds it to both DuckDB files.
 
-| Column | Value |
-| --- | --- |
-| `schema_version` | This contract. `1` until a column, a view, or a grain changes |
-| `git_sha` | The commit that built the refined tables |
-| `built_at` | The UTC time that build finished writing the parquet |
-
-The view is not in the SQL yet. The change that builds the DuckDB files adds it.
+| Column | Type | Value |
+| --- | --- | --- |
+| `schema_version` | integer | `1`. Bump it when a later change adds a column or a view. A grain change is its own issue and bumps it there |
+| `git_sha` | text | `PDE_GIT_SHA` when set, otherwise `git rev-parse HEAD` when the code is a checkout, otherwise empty |
+| `refined_at` | timestamp (UTC) | When the DuckDB file was written |
 
 ## Two DuckDB files
 
-Both files use this schema. Neither file is a copy of the parquet.
+One writer, `pa_edu/database.py`, makes both files. Each applies `sql/model.sql`, then `sql/portal.sql`, then `dataset`. Only the place the parquet is read from changes, so the two files cannot disagree about view text. Neither file is a copy of the parquet: they hold views. The parquet stays the stored form. A file that materializes every table for offline use is a later idea and is not part of version 1.
+
+Column types that survive a round trip: `aun` and `school_number` are text, amounts are numbers, a suppressed percent is null.
+
+`afr_general_fund` is defined in `sql/model.sql` and again in `sql/portal.sql`. The writer applies portal second, so the portal text is the one that remains. Both are fund `10`.
 
 ### Local
 
-`data/pde.duckdb`. `python -m pa_edu.refine` writes it. `python -m pa_edu.personnel` refreshes it after replacing the staff parquet. The views read the local parquet directory. This is the file for a machine that has already run `refine`.
+`data/pde.duckdb`. `python -m pa_edu.refine` and `python -m pa_edu.personnel` always write it. The views read the local parquet directory. This is the file for a machine that has already run `refine`.
 
 Open it from the repository root:
 
 ```bash
 duckdb data/pde.duckdb
 ```
+
+If another process holds the file, the run says it could not refresh the file and keeps the parquet.
 
 A row cites the file it came from:
 
@@ -358,15 +362,22 @@ LIMIT 20;
 
 ### Downloadable
 
-One small file, named `pde.duckdb`. Its views read the data service's parquet with `httpfs`:
+`data/download/pde.duckdb`. It is written only when `PDE_PARQUET_URL` is set. That variable is the refined directory of the data service, with no trailing slash, such as `http://192.168.10.116:8092/refined`. The views read it with `httpfs`:
 
 ```text
-read_parquet('<service>/refined/<table>.parquet')
+read_parquet('<PDE_PARQUET_URL>/<table>.parquet')
 ```
 
-`<service>` is the data service that file was built against. The service answers range requests, so DuckDB fetches the row groups a query needs. The file does not copy table bodies into the database. A file that materializes every table for offline use is not part of version 1.
+`refine` and `personnel` write it after the local file. Column types come from the local parquet, so the file builds before those URLs answer. The service answers range requests, so DuckDB fetches the row groups a query needs.
 
-`dataset` is in this file too, with the schema version, git SHA, and build time of the parquet the views read.
+The data service serves the file at `GET /pde.duckdb`. That route is 404 until a build has written the file. To use it:
+
+```bash
+curl -O http://<host>:<port>/pde.duckdb
+duckdb pde.duckdb
+```
+
+`dataset` is in this file too, with the schema version, git SHA, and build time of the build that wrote it.
 
 ## Worked queries
 

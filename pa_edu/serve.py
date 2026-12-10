@@ -4,6 +4,10 @@ DuckDB ``httpfs`` reads ``/refined/<table>.parquet``. Range requests are
 supported so a query can fetch the row groups it needs. Files are replaced
 by rename, and names that are not a finished table are not served.
 
+``/pde.duckdb`` is the downloadable DuckDB file: views over this service's
+parquet, written by ``refine`` when ``PDE_PARQUET_URL`` is set. It is 404
+until a build has written it.
+
 ``/browse/<table>.parquet`` is one page of that file. ``/`` and ``/status``
 are the check and inventory page. ``/status.json`` is the same report for a
 monitor. Both read ``<data>/status/runs.json``.
@@ -24,6 +28,7 @@ import requests
 
 from pa_edu.browse import render_browse
 from pa_edu.common import DATA_DIR
+from pa_edu.database import DATABASE_NAME, download_path
 from pa_edu.status import render_status, status_report
 
 TABLE_NAME = re.compile(r"[A-Za-z0-9_]+\.parquet")
@@ -47,6 +52,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         if path in {"/", "/status", "/status.json"}:
             self._status(send_body, as_json=path == "/status.json")
+            return
+        if path == f"/{DATABASE_NAME}":
+            file = download_path(self.root.parent)
+            if not file.is_file():
+                self.send_error(404)
+                return
+            self._send_file(file, send_body, name=DATABASE_NAME)
             return
         if path in {"/refined", "/refined/"}:
             self._list(send_body)
@@ -113,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         if send_body:
             self.wfile.write(body)
 
-    def _send_file(self, file: Path, send_body: bool) -> None:
+    def _send_file(self, file: Path, send_body: bool, name: str | None = None) -> None:
         size = file.stat().st_size
         start, end, status = _range(self.headers.get("Range"), size)
         if status == 416:
@@ -126,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
+        if name:
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()

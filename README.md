@@ -30,6 +30,7 @@ Bytes land here:
 | `data/extract/<document_id>/` | One parquet file per sheet |
 | `data/refined/*.parquet` | One file per table |
 | `data/pde.duckdb` | Views over `data/refined` |
+| `data/download/pde.duckdb` | Views over `PDE_PARQUET_URL`. Written only when that variable is set. Served at `/pde.duckdb` |
 
 The first `refine` needs a network connection. A later run with the same files and the same code keeps the cache. See [docs/acquisition.md](docs/acquisition.md).
 
@@ -48,7 +49,15 @@ JOIN document AS d USING (document_id)
 LIMIT 20;
 ```
 
-`document.source_url` is the file that row was parsed from. Grain, the views, and what a query must not add together are in [docs/schema.md](docs/schema.md). The downloadable DuckDB file is described there as well.
+`document.source_url` is the file that row was parsed from. Grain, the views, and what a query must not add together are in [docs/schema.md](docs/schema.md). 
+To query without rebuilding, download the file the data service publishes and open it. Its views then read the parquet from `PDE_PARQUET_URL`, the refined directory of that service:
+
+```bash
+curl -O http://<host>:<port>/pde.duckdb
+duckdb pde.duckdb
+```
+
+The two DuckDB files are described in [docs/schema.md](docs/schema.md).
 
 ## Source of this copy
 

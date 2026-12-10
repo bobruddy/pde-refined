@@ -40,7 +40,7 @@ A workbook (`.xls`, `.xlsx`, `.xlsm`) is written to `data/extract/<document_id>/
 
 ## A second run
 
-When the catalog ids, the hashes, the parser code, and the parquet files match the stamp in `data/refined/_inputs.json`, `refine` prints `kept refined tables` and does not parse again. It still rebuilds `data/pde.duckdb` from `sql/model.sql` and then `sql/portal.sql`.
+When the catalog ids, the hashes, the parser code, and the parquet files match the stamp in `data/refined/_inputs.json`, `refine` prints `kept refined tables` and does not parse again. It still rebuilds `data/pde.duckdb` from `sql/model.sql` and then `sql/portal.sql`, and rebuilds `data/download/pde.duckdb` when `PDE_PARQUET_URL` is set.
 
 `personnel` does the same with `data/refined/_personnel.json`. A match prints `kept personnel tables`.
 

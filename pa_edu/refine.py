@@ -17,12 +17,12 @@ import shutil
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 
 from pa_edu.catalog import load_catalog
 from pa_edu.codes import empty_frame
 from pa_edu.common import DATA_DIR, ROOT, write_parquet
+from pa_edu.database import write_databases
 from pa_edu.extract import ensure_extract, ingest_discovered, is_workbook, use_extract
 from pa_edu.parse_act1 import parse_act1, parse_act1_base
 from pa_edu.parse_afr import parse_afr
@@ -287,8 +287,7 @@ def run(data_dir: Path | None = None, catalog_path: Path | None = None) -> Path:
     else:
         _refresh(refined, jobs, stamp, index)
     _ensure_personnel(refined)
-    _duckdb(data_dir / "pde.duckdb", refined)
-    print(f"wrote {data_dir / 'pde.duckdb'}")
+    write_databases(data_dir, refined)
     record_run("refine", ok=True, documents=len(jobs), data_dir=data_dir)
     return refined
 
@@ -822,19 +821,6 @@ def _ensure_personnel(refined: Path) -> None:
             continue
         write_parquet(empty_frame(COLUMNS[name]), path)
         print(f"wrote {name} 0")
-
-
-def _duckdb(database: Path, refined: Path) -> None:
-    sql = (ROOT / "sql" / "model.sql").read_text()
-    sql = sql.replace("data/refined", refined.as_posix())
-    portal = (ROOT / "sql" / "portal.sql").read_text()
-    database.parent.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect(str(database))
-    try:
-        connection.execute(sql)
-        connection.execute(portal)
-    finally:
-        connection.close()
 
 
 if __name__ == "__main__":

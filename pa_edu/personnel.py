@@ -31,9 +31,10 @@ import pandas as pd
 from pa_edu.catalog import CatalogEntry
 from pa_edu.codes import read_sheet, sheet_names
 from pa_edu.common import DATA_DIR, absolute_url, fetch_hrefs
+from pa_edu.database import write_databases
 from pa_edu.extract import ensure_extract, use_extract
 from pa_edu.personnel_layouts import CANONICAL_FIELDS, LAYOUTS, LEA_TYPE_CODES, YEAR_LAYOUT
-from pa_edu.refine import COLUMNS, PERSONNEL_TABLES, SORT, _duckdb
+from pa_edu.refine import COLUMNS, PERSONNEL_TABLES, SORT
 from pa_edu.status import public_error, record_run
 from pa_edu.storage import load_index, materialize, store_bytes
 
@@ -477,13 +478,7 @@ def _refresh_views(data_dir: Path) -> None:
     if missing:
         print("parquet written; duckdb views left in place (refined tables still missing)")
         return
-    database = data_dir / "pde.duckdb"
-    try:
-        _duckdb(database, refined)
-    except duckdb.IOException as error:
-        print(f"parquet written; could not refresh {database}: {error}")
-        return
-    print(f"wrote {database}")
+    write_databases(data_dir, refined)
 
 
 def _quote(value: str) -> str:
