@@ -57,6 +57,10 @@ Local analysis is DuckDB on `data/pde.duckdb`: views over `data/refined`. Do not
 
 The downloadable DuckDB file is `data/download/pde.duckdb`: the same views, reading `PDE_PARQUET_URL`. `pa_edu/database.py` is the one writer for both files, and the data service serves it at `/pde.duckdb`. Do not document or build the website’s download database in its place.
 
+## Deploy
+
+The data service runs on docker09 as three environments (preview, UAT, production) from `Jenkinsfile` and `Jenkinsfile.install`. See [operations/deployment.md](operations/deployment.md). Data lives under `blackhole:/mnt/tank04/pde_data/pde-refined/<env>`. Never touch container `pde-data`, ports 8090 or 8091, or any path outside `pde-refined/` on that share.
+
 ## Working agreements
 
 - Do only what Robert asked for. "Can we…", "could we…", "would that work…", and "same as we did for…" are questions: answer whether the method fits, what it would change, and what it would leave, then stop. Do not edit code, tests, or config until he asks for the change ("fix it", "do it", "implement it", "go ahead", "make the change"). "Open an issue" means research enough to write it, then file it. A hover, a card, or any other fix mentioned in that request goes in the issue body and is not implemented. "Implement a ticket" means read the ticket, understand it, ask any clarifying questions, and implement only after those are answered. If he objects that you did something he did not ask for, apologize and stop. Do not revert or otherwise undo the work unless he explicitly says to undo it.

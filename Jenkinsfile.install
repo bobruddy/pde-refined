@@ -1,0 +1,44 @@
+// Production install for pde-refined. Jenkins job: pde-refined-install
+// (pipeline script from SCM, branch main, script path Jenkinsfile.install).
+// Same shape as pdenumbers-install and agimba-crm-install.
+//
+//   tag = uat (default)   the image UAT (:8092) is running now
+//   tag = latest          192.168.150.59:443/pde-refined:latest
+//   tag = <40-char sha>   that build
+//
+// Production is container pde-refined-prod on docker09 :8094, with data on
+// blackhole:/mnt/tank04/pde_data/pde-refined/prod. A daily timer refreshes
+// production data with the image already running. It never installs a new one.
+pipeline {
+    agent { label 'education' }
+    options {
+        disableConcurrentBuilds()
+    }
+    triggers {
+        cron('H 7 * * *')
+    }
+    parameters {
+        string(
+            name: 'tag',
+            defaultValue: 'uat',
+            description: 'uat, latest, or a 40-character git sha'
+        )
+    }
+    stages {
+        stage('install') {
+            steps {
+                script {
+                    def timed = !currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause').isEmpty()
+                    env.INSTALL_TAG = timed ? 'current' : params.tag
+                    echo "timed=${timed} INSTALL_TAG=${env.INSTALL_TAG}"
+                }
+                sh '''
+                    set -eu
+                    chmod +x scripts/*.sh
+                    scripts/docker09-refined.sh prod "$INSTALL_TAG"
+                    scripts/refresh.sh prod
+                '''
+            }
+        }
+    }
+}

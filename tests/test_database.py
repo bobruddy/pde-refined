@@ -33,6 +33,9 @@ def _fixture(refined: Path) -> None:
     document = empty_frame(COLUMNS["document"])
     document.loc[0] = {**{c: None for c in document.columns}, "document_id": "doc-1", "source_url": "https://example.test/afr.xlsx"}
     write_parquet(document, refined / "document.parquet")
+    lea = empty_frame(COLUMNS["lea"])
+    lea.loc[0] = {**{c: None for c in lea.columns}, "aun": "101260303", "lea_name": "Test SD"}
+    write_parquet(lea, refined / "lea.parquet")
     afr = empty_frame(COLUMNS["afr_expenditure"])
     afr.loc[0] = {**{c: None for c in afr.columns}, "aun": "101260303", "school_year": 2024, "fund_code": "10", "total_amount": 7.0, "document_id": "doc-1"}
     afr.loc[1] = {**{c: None for c in afr.columns}, "aun": "101260303", "school_year": 2024, "fund_code": "20", "total_amount": 100.0, "document_id": "doc-1"}
