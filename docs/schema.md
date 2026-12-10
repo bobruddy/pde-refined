@@ -362,7 +362,7 @@ LIMIT 20;
 
 ### Downloadable
 
-`data/download/pde.duckdb`. It is written only when `PDE_PARQUET_URL` is set. That variable is the refined directory of the data service, with no trailing slash, such as `http://192.168.10.116:8092/refined`. The views read it with `httpfs`:
+`data/download/pde.duckdb`. It is written only when `PDE_PARQUET_URL` is set. That variable is the refined directory of this data service, with no trailing slash, such as `http://192.168.10.116:8092/refined`. It is never the website's `https://pdenumbers.org/download/tables/`. The views read it with `httpfs`:
 
 ```text
 read_parquet('<PDE_PARQUET_URL>/<table>.parquet')

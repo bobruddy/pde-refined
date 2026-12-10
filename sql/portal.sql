@@ -1,5 +1,5 @@
 -- Useful views on top of the refined tables.
--- Each block is one view. publish and the download portal read the markers.
+-- Each block is one view. check reads the view/needs/about markers.
 
 -- view: school_district
 -- needs: lea
