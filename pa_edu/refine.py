@@ -795,7 +795,11 @@ def _documents(index: dict) -> pd.DataFrame:
         rows.append({column: record.get(column) for column in COLUMNS["document"]})
     if not rows:
         return empty_frame(COLUMNS["document"])
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    # A multi-year workbook has no school_year. Keep the column an integer with
+    # nulls, not a float, so 'personnel-' || school_year builds 'personnel-2024'.
+    frame["school_year"] = pd.to_numeric(frame["school_year"]).astype("Int64")
+    return frame
 
 
 def write_documents(refined: Path, index: dict) -> int:

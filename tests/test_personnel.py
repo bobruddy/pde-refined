@@ -255,3 +255,9 @@ def test_personnel_adds_its_workbooks_to_document(tmp_path) -> None:
     document = pd.read_parquet(refined / "document.parquet")
     assert document["catalog_id"].tolist() == ["personnel-2024"]
     assert document["source_url"].tolist() == [early.as_uri()]
+    import duckdb
+
+    kind = duckdb.connect().execute(
+        "SELECT typeof(school_year) FROM read_parquet(?)", [str(refined / "document.parquet")]
+    ).fetchone()[0]
+    assert kind == "BIGINT"
