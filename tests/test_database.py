@@ -216,3 +216,16 @@ def test_locked_local_file_is_reported_and_the_download_is_still_written(tmp_pat
     assert "could not refresh" in capsys.readouterr().out
     assert (refined / "afr_expenditure.parquet").exists()
     assert download_path(data).is_file()
+
+
+def test_other_io_errors_are_not_swallowed_as_locks(tmp_path: Path, monkeypatch) -> None:
+    import pa_edu.database as database
+
+    monkeypatch.delenv(PARQUET_URL_ENV, raising=False)
+    data, refined = _data(tmp_path)
+    write_databases(data, refined)
+    (refined / "lea.parquet").unlink()
+    with pytest.raises(duckdb.IOException):
+        write_databases(data, refined)
+    monkeypatch.setattr(database, "write_local", lambda path, directory: (_ for _ in ()).throw(duckdb.IOException("Could not set lock on file")))
+    write_databases(data, refined)

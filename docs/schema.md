@@ -1,6 +1,6 @@
 # Schema
 
-Schema version `1`. This page is the contract. A later change builds the DuckDB files to match it. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
+Schema version `1`. This page is the contract. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
 
 `school_year` on a fact is the four-digit start year (`2024` is 2024–25). Unless a table says otherwise, it is the catalog `school_year` of the file that produced the row, not a year parsed out of a header.
 
@@ -8,7 +8,7 @@ A missing cell stays null. A reported zero is a row. `aun` and `school_number` a
 
 ## Version
 
-`dataset.schema_version` is a string. This contract is `1`.
+`dataset.schema_version` is an integer. This contract is `1`.
 
 - Adding a column or a view bumps the version.
 - Changing a grain bumps the version and is a separate change. It is not folded into a column or a view being added.

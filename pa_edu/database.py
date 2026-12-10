@@ -135,12 +135,15 @@ def write_databases(data_dir: Path, refined: Path | None = None) -> None:
     """Write the local file, and the downloadable one when ``PDE_PARQUET_URL`` is set.
 
     A locked local file is reported and left alone. The parquet is already good.
+    Any other I/O error is raised, so a half-built file is never recorded as a good run.
     """
     refined = refined or data_dir / "refined"
     database = data_dir / DATABASE_NAME
     try:
         write_local(database, refined)
     except duckdb.IOException as error:
+        if "lock" not in str(error).lower():
+            raise
         print(f"parquet written; could not refresh {database}: {error}")
     else:
         print(f"wrote {database}")
