@@ -59,7 +59,7 @@ fi
 case "$tag" in
   uat)
     [ "$env_name" = prod ] || { echo "error: tag uat is for prod only" >&2; exit 1; }
-    image=$(ssh docker09 docker inspect -f '{{.Config.Image}}' "$uat_name")
+    image=$(ssh docker09 docker inspect -f '{{.Config.Image}}' "$uat_name") || image=
     if [ -z "$image" ]; then
       echo "error: UAT container ${uat_name} not found on docker09; deploy main first" >&2
       exit 1

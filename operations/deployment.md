@@ -13,7 +13,7 @@ The data service runs in Docker on `docker09`, built by Jenkins on the `educatio
 | Docker volume | `pde-refined-preview-data` | `pde-refined-uat-data` | `pde-refined-prod-data` |
 | Image | `192.168.150.59:443/pde-refined:<sha>` | `:<sha>` and `:latest` | `uat` (default), `latest`, or `<sha>` |
 
-`…` is `blackhole:/mnt/tank04/pde_data`, mounted at `/var/pde`. The three directories are subdirectories of the website's share. The website container never reads `pde-refined/`, and these scripts never write outside it. If `pde-refined/` is missing, the mount fails and the deploy stops.
+`…` is `blackhole:/mnt/tank04/pde_data`. Each container mounts `…/pde-refined/<preview|uat|prod>` at `/var/pde`. That tree is its own share under the website's `pde_data`. The website container never reads `pde-refined/`, and these scripts never write outside it. If `pde-refined/` is missing, the mount fails and the deploy stops.
 
 Each environment holds its own `raw/`, `extract/`, `refined/`, `download/`, and `status/`. A first run downloads every catalog file from PDE. A later run keeps the cache.
 

@@ -32,7 +32,7 @@ from pa_edu.database import DATABASE_NAME, download_path
 from pa_edu.status import render_status, status_report
 
 TABLE_NAME = re.compile(r"[A-Za-z0-9_]+\.parquet")
-PORT = int(os.environ.get("PDE_DATA_PORT", "8091"))
+PORT = int(os.environ.get("PDE_DATA_PORT", "8092"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -203,7 +203,7 @@ def resolve_refined() -> Path:
     """Local refined tables, or a copy read from the data service with httpfs.
 
     ``PDE_REFINED_URL`` is the service root, without a trailing slash, such as
-    ``http://192.168.10.116:8091/refined``. Unset, this reads ``data/refined``.
+    ``http://192.168.10.116:8092/refined``. Unset, this reads ``data/refined``.
     """
     url = os.environ.get("PDE_REFINED_URL", "").strip().rstrip("/")
     if not url:

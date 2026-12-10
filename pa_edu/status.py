@@ -141,7 +141,7 @@ def render_status(report: dict) -> str:
     sha = report.get("git_sha")
     if sha:
         commit = (
-            f'<a href="https://github.com/bobruddy/pa_education_data/commit/{html.escape(sha)}">'
+            f'<a href="https://github.com/bobruddy/pde-refined/commit/{html.escape(sha)}">'
             f"<code>{html.escape(sha)}</code></a>"
         )
     else:
