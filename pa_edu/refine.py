@@ -798,6 +798,18 @@ def _documents(index: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def write_documents(refined: Path, index: dict) -> int:
+    """Rewrite ``document.parquet`` from the raw index.
+
+    ``personnel`` adds its workbooks to the index after ``refine`` has written
+    ``document``. Without this, a staff row cannot cite its workbook until the
+    next ``refine`` reassembles the tables.
+    """
+    frame = _align(_documents(index), COLUMNS["document"], SORT["document"])
+    write_parquet(frame, refined / "document.parquet")
+    return len(frame)
+
+
 def _align(frame: pd.DataFrame, columns: list[str], sort: list[str]) -> pd.DataFrame:
     for column in columns:
         if column not in frame.columns:

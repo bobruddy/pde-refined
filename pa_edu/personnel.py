@@ -34,7 +34,7 @@ from pa_edu.common import DATA_DIR, absolute_url, fetch_hrefs
 from pa_edu.database import write_databases
 from pa_edu.extract import ensure_extract, use_extract
 from pa_edu.personnel_layouts import CANONICAL_FIELDS, LAYOUTS, LEA_TYPE_CODES, YEAR_LAYOUT
-from pa_edu.refine import COLUMNS, PERSONNEL_TABLES, SORT
+from pa_edu.refine import COLUMNS, PERSONNEL_TABLES, SORT, write_documents
 from pa_edu.status import public_error, record_run
 from pa_edu.storage import load_index, materialize, store_bytes
 
@@ -474,6 +474,9 @@ def _drop_personnel_shards(parts: Path, keep: set[str]) -> None:
 
 def _refresh_views(data_dir: Path) -> None:
     refined = data_dir / "refined"
+    if (refined / "document.parquet").exists():
+        count = write_documents(refined, load_index(data_dir))
+        print(f"wrote document {count:,}")
     missing = [name for name in COLUMNS if not (refined / f"{name}.parquet").exists()]
     if missing:
         print("parquet written; duckdb views left in place (refined tables still missing)")

@@ -238,3 +238,20 @@ def test_personnel_appends_a_year_and_updates_a_replaced_file(tmp_path, monkeypa
     salaries = dict(zip(staff["school_year"], staff["annual_salary"], strict=True))
     assert salaries == {2024: 75_000, 2025: 80_000}
 
+
+
+def test_personnel_adds_its_workbooks_to_document(tmp_path) -> None:
+    from pa_edu.codes import empty_frame
+    from pa_edu.common import write_parquet
+    from pa_edu.refine import COLUMNS
+
+    early = tmp_path / "files" / "staff-2024.xlsx"
+    _staff_book(early, 2024, 70_000)
+    data = tmp_path / "data"
+    refined = data / "refined"
+    refined.mkdir(parents=True)
+    write_parquet(empty_frame(COLUMNS["document"]), refined / "document.parquet")
+    refresh(data, [(2024, early.as_uri())])
+    document = pd.read_parquet(refined / "document.parquet")
+    assert document["catalog_id"].tolist() == ["personnel-2024"]
+    assert document["source_url"].tolist() == [early.as_uri()]
