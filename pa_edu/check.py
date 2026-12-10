@@ -9,6 +9,7 @@ import pandas as pd
 
 from pa_edu.catalog import load_checks
 from pa_edu.codes import as_code, as_text, find_sheet, read_headed, read_sheet, sheet_names
+from pa_edu.parse_homeschool import home_education_table
 from pa_edu.parse_act1 import YEAR_COLUMN
 from pa_edu.common import DATA_DIR, ROOT
 from pa_edu.status import public_error, record_run
@@ -1335,14 +1336,14 @@ def _homeschool_cell(tables: dict[str, pd.DataFrame], index: dict, cell: dict) -
     if record is None:
         return [f"no home-education file for {cell['school_year']}"]
     path = Path(record["path"])
-    frame = read_sheet(path, sheet_names(path)[0])
-    frame.columns = [str(column).strip() for column in frame.columns]
-    if "District Code" not in frame.columns or "Home Education Student Total" not in frame.columns:
+    try:
+        frame, columns = home_education_table(path)
+    except ValueError:
         return [f"home-education columns are not on {record['catalog_id']}"]
-    row = frame.loc[as_code(frame["District Code"], 9) == cell["aun"]]
+    row = frame.loc[columns["aun"] == cell["aun"]]
     if row.empty:
         return [f"home education {cell['aun']} is not on {record['catalog_id']}"]
-    source = row.iloc[0]["Home Education Student Total"]
+    source = row.iloc[0][columns["students"]]
     if pd.isna(source):
         return [f"home education {cell['aun']} {cell['school_year']} is blank in the workbook"]
     fact = _match(

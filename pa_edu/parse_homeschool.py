@@ -16,7 +16,7 @@ from pa_edu.codes import as_amount, as_code, as_text, read_sheet, require_column
 
 
 def parse_homeschool(path: Path, document: dict) -> dict[str, pd.DataFrame]:
-    frame, columns = _table(path)
+    frame, columns = home_education_table(path)
     year = int(document["school_year"])
     document_id = document["document_id"]
     students = as_amount(frame[columns["students"]])
@@ -51,7 +51,7 @@ def parse_homeschool(path: Path, document: dict) -> dict[str, pd.DataFrame]:
     return {"home_education": pd.DataFrame(rows)}
 
 
-def _table(path: Path) -> tuple[pd.DataFrame, dict[str, pd.Series | str]]:
+def home_education_table(path: Path) -> tuple[pd.DataFrame, dict[str, pd.Series | str]]:
     last_error: Exception | None = None
     for name in sheet_names(path):
         frame = read_sheet(path, name)

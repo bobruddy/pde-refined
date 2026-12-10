@@ -1629,3 +1629,32 @@ def test_cohort_grad_rejects_the_older_total_grads_layout(tmp_path: Path) -> Non
         assert "unrecognized" in str(error) or "missing" in str(error)
     else:
         raise AssertionError("older layout was accepted")
+
+
+def test_homeschool_check_reads_the_sheet_the_parser_used(tmp_path: Path) -> None:
+    from pa_edu.check import _homeschool_cell
+
+    path = tmp_path / "homeschool.xlsx"
+    older = ["2019-20", "District Code", "County Name", "PrivTutorTOTAL", "Home Education TOTAL", "5-11", "12+"]
+    current = [
+        "2024-25 SY", "District Code", "County Name", "Private Tutor Total",
+        "Home Education Student Total", "Home School Students  5-11 yrs.",
+        "Home School Students  12+  yrs.",
+    ]
+    _save(
+        path,
+        {
+            "2019-20": [older, ["Bermudian Springs SD", 112011103.0, "Adams", 0, 99, 1, 2]],
+            "2024-25": [current, ["Bermudian Springs SD", 112011103.0, "Adams", 0, 120, 69, 51]],
+        },
+    )
+    document = {"school_year": 2024, "document_id": "hs-test"}
+    facts = parse_homeschool(path, document)["home_education"]
+    index = {
+        "current": {"homeschool-2024": "hs-test"},
+        "documents": {"hs-test": {"parser": "homeschool", "status": "stable", "school_year": 2024, "path": str(path), "catalog_id": "homeschool-2024"}},
+    }
+    cell = {"aun": "112011103", "school_year": 2024}
+    assert _homeschool_cell({"home_education": facts}, index, cell) == []
+    facts.loc[0, "students"] = 99.0
+    assert "99.0 in parquet and 120" in _homeschool_cell({"home_education": facts}, index, cell)[0]
