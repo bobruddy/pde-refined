@@ -48,7 +48,7 @@ Always use `.venv/bin/python`.
 | `python -m pa_edu.discover` | Print uncataloged links on watched PDE pages |
 | `pytest tests/` | Tiny fixture workbooks for the parsers and the data service |
 
-`check`, `refine`, and `personnel` write a run record under `data/status/runs.json`. The data service reads it at `/` and `/status.json`. `/sources/<table>.zip` streams the original workbooks for that table. Nothing else under `data/raw` is served.
+`check`, `refine`, and `personnel` write a run record under `data/status/runs.json`. The data service reads it at `/` and `/status.json`. `/sources/<table>.zip` streams the original workbooks for that table. `school`, `account`, `revenue_account`, and `chart_description` stream the workbooks `refine.py` builds them from. `grade` has no workbook. Nothing else under `data/raw` is served.
 
 ## Schema and DuckDB
 

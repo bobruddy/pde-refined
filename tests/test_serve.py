@@ -15,7 +15,7 @@ import pandas as pd
 
 from pa_edu.catalog import CatalogEntry
 from pa_edu.serve import Handler, resolve_refined
-from pa_edu.sources import CHUNK, documents_for
+from pa_edu.sources import CHUNK, DERIVED_FEEDERS, documents_for
 from pa_edu.storage import load_index, save_index, store_bytes
 
 
@@ -317,6 +317,178 @@ def test_derived_tables_and_all_null_document_ids_are_404(tmp_path: Path) -> Non
             _assert_404(f"http://127.0.0.1:{port}/sources/{name}.zip", b"PK")
     finally:
         server.shutdown()
+
+
+def test_derived_zips_are_the_union_of_their_feeders(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    enrollment = _retain(
+        data, catalog_id="enrollment-2024", source_id="enrollment", filename="Enrollment.xlsx",
+        content=_workbook("enroll"), school_year=2024,
+        source_url="https://www.pa.gov/files/Enrollment.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    uncited = _retain(
+        data, catalog_id="enrollment-2022", source_id="enrollment", filename="Old.xlsx",
+        content=_workbook("not cited"), school_year=2022,
+        source_url="https://www.pa.gov/files/Old-enrollment.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    gfb_exp = _retain(
+        data, catalog_id="gfb-exp-2024", source_id="gfb", filename="Budget.xlsx",
+        content=_workbook("budget expense"), school_year=2024,
+        source_url="https://www.pa.gov/files/Budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    gfb_rev = _retain(
+        data, catalog_id="gfb-rev-2024", source_id="gfb", filename="Revenue.xlsx",
+        content=_workbook("budget revenue"), school_year=2024,
+        source_url="https://www.pa.gov/files/Revenue-budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    afr_exp = _retain(
+        data, catalog_id="afr-exp-2024", source_id="afr", filename="Actual.xlsx",
+        content=_workbook("actual expense"), school_year=2024,
+        source_url="https://www.pa.gov/files/Actual.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    afr_rev = _retain(
+        data, catalog_id="afr-rev-2024", source_id="afr", filename="Revenue.xlsx",
+        content=_workbook("actual revenue"), school_year=2024,
+        source_url="https://www.pa.gov/files/Actual-revenue.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    chart = _retain(
+        data, catalog_id="chart-2024", source_id="chart", filename="Chart.pdf",
+        content=_workbook("chart"), school_year=2024,
+        source_url="https://www.pa.gov/files/Chart.pdf",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    chart_old = _retain(
+        data, catalog_id="chart-2020", source_id="chart", filename="Chart-old.pdf",
+        content=_workbook("chart-old-bytes"), school_year=2020,
+        source_url="https://www.pa.gov/files/Chart-old.pdf",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    decoy = _retain(
+        data, catalog_id="charting-2024", source_id="charting", filename="Charting.xlsx",
+        content=_workbook("charting-decoy"), school_year=2024,
+        source_url="https://www.pa.gov/files/Charting.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    secret = data / "secret.bin"
+    secret.write_bytes(b"SECRET-BYTES-NOT-IN-ZIP")
+    index = load_index(data)
+    index["documents"][chart_old["document_id"]]["path"] = str(secret)
+    save_index(data, index)
+    extra = Path(chart["path"]).parent / "not-indexed.bin"
+    extra.write_bytes(b"EXTRA-RAW-BYTES")
+    pd.DataFrame({
+        "document_id": [enrollment["document_id"], "enrollment-not-in-index"],
+    }).to_parquet(refined / "enrollment.parquet", index=False)
+    pd.DataFrame({"document_id": [gfb_exp["document_id"]]}).to_parquet(
+        refined / "gfb_expenditure.parquet", index=False
+    )
+    pd.DataFrame({
+        "document_id": [afr_exp["document_id"], gfb_exp["document_id"]],
+    }).to_parquet(refined / "afr_expenditure.parquet", index=False)
+    pd.DataFrame({"document_id": [afr_exp["document_id"]]}).to_parquet(
+        refined / "afr_expenditure_school.parquet", index=False
+    )
+    pd.DataFrame({"document_id": [afr_rev["document_id"]]}).to_parquet(
+        refined / "afr_revenue.parquet", index=False
+    )
+    pd.DataFrame({"document_id": [gfb_rev["document_id"]]}).to_parquet(
+        refined / "gfb_revenue.parquet", index=False
+    )
+    for name in ("school", "account", "revenue_account", "chart_description", "grade"):
+        pd.DataFrame({"note": ["derived"]}).to_parquet(refined / f"{name}.parquet", index=False)
+    assert DERIVED_FEEDERS == {
+        "school": {"tables": ("enrollment",), "source_ids": ()},
+        "account": {
+            "tables": ("gfb_expenditure", "afr_expenditure", "afr_expenditure_school"),
+            "source_ids": ("chart",),
+        },
+        "revenue_account": {
+            "tables": ("afr_revenue", "gfb_revenue"),
+            "source_ids": ("chart",),
+        },
+        "chart_description": {"tables": (), "source_ids": ("chart",)},
+    }
+    feeders = {
+        "school": (("enrollment",), ()),
+        "account": (
+            ("gfb_expenditure", "afr_expenditure", "afr_expenditure_school"),
+            ("chart",),
+        ),
+        "revenue_account": (("afr_revenue", "gfb_revenue"), ("chart",)),
+        "chart_description": ((), ("chart",)),
+    }
+    expected = {
+        "school": {"enrollment-2024"},
+        "account": {"afr-exp-2024", "gfb-exp-2024", "chart-2024", "chart-2020"},
+        "revenue_account": {"afr-rev-2024", "gfb-rev-2024", "chart-2024", "chart-2020"},
+        "chart_description": {"chart-2024", "chart-2020"},
+    }
+    server, port = _server(refined)
+    try:
+        for table, (feeder_tables, source_ids) in feeders.items():
+            documents = documents_for(refined / f"{table}.parquet", data)
+            assert {doc["document_id"] for doc in documents} == _feeder_ids(
+                data, refined, feeder_tables, source_ids
+            )
+            assert {doc["catalog_id"] for doc in documents} == expected[table]
+            assert uncited["document_id"] not in {doc["document_id"] for doc in documents}
+            assert decoy["document_id"] not in {doc["document_id"] for doc in documents}
+            _response, archive = _open_zip(port, table, "?path=../raw/index.json")
+            present = [doc["entry_name"] for doc in documents if doc["path"] is not None]
+            missing = [doc for doc in documents if doc["path"] is None]
+            assert archive.namelist() == present + (["MISSING.txt"] if missing else [])
+            for doc in documents:
+                if doc["path"] is None:
+                    continue
+                payload = archive.read(doc["entry_name"])
+                assert payload == Path(doc["path"]).read_bytes()
+                assert hashlib.sha256(payload).hexdigest() == doc["sha256"]
+                assert archive.getinfo(doc["entry_name"]).compress_type == zipfile.ZIP_STORED
+            note = archive.read("MISSING.txt").decode() if missing else ""
+            for doc in missing:
+                assert f"{doc['entry_name']}\t{doc['sha256']}" in note
+            raw = b"".join(archive.read(name) for name in archive.namelist())
+            assert b"SECRET-BYTES-NOT-IN-ZIP" not in raw
+            assert b"EXTRA-RAW-BYTES" not in raw
+            assert b"charting-decoy" not in raw
+            assert b"chart-old-bytes" not in raw
+            assert b"not cited" not in raw
+        _response, account = _open_zip(port, "account")
+        assert account.namelist() == [
+            "afr-exp-2024--Actual.xlsx",
+            "chart-2024--Chart.pdf",
+            "gfb-exp-2024--Budget.xlsx",
+            "MISSING.txt",
+        ]
+        assert account.read("MISSING.txt").decode().startswith("chart-2020--Chart-old.pdf\t")
+        _assert_404(f"http://127.0.0.1:{port}/sources/grade.zip", b"SECRET-BYTES-NOT-IN-ZIP")
+        _assert_404(f"http://127.0.0.1:{port}/sources/grade.zip?path=../raw/index.json", b"PK")
+    finally:
+        server.shutdown()
+
+
+def _feeder_ids(
+    data: Path,
+    refined: Path,
+    tables: tuple[str, ...],
+    source_ids: tuple[str, ...],
+) -> set[str]:
+    """Document ids of the feeder tables, plus every index row with that source id."""
+    found: set[str] = set()
+    for table in tables:
+        for doc in documents_for(refined / f"{table}.parquet", data):
+            found.add(doc["document_id"])
+    if source_ids:
+        for record in load_index(data)["documents"].values():
+            if record.get("source_id") in source_ids:
+                found.add(record["document_id"])
+    return found
 
 
 def test_a_missing_retained_file_is_listed_in_the_zip(tmp_path: Path) -> None:
