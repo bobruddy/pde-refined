@@ -62,6 +62,10 @@ The downloadable DuckDB file is `data/download/pde.duckdb`: the same views, read
 
 The data service runs on docker09 as three environments (preview, UAT, production) from `Jenkinsfile` and `Jenkinsfile.install`. See [operations/deployment.md](operations/deployment.md). Data lives under `blackhole:/mnt/tank04/pde_data/pde-refined/<env>`. Never touch container `pde-data`, ports 8090 or 8091, or any path outside `pde-refined/` on that share.
 
+## When the pipeline fails loud
+
+A parser raises on an unknown layout, `check` reports an error, a catalog entry has to be left in `review`, or a refresh run fails on data it cannot interpret. Open one GitHub issue per distinct cause. Put the catalog id or check message, the file or document id, the exact error text, and the PDE source URL in the body. Keep the entry in `review` (or the failing check red) until the issue's handling code lands. Reference the issue number in a comment next to the `review` entry in `sources/catalog.toml`. Closing the issue requires either a parser rule plus a `sources/checks.toml` cell and test, or an explicit decision recorded in the issue to leave the file in `review`.
+
 ## Working agreements
 
 - Do only what Robert asked for. "Can we…", "could we…", "would that work…", and "same as we did for…" are questions: answer whether the method fits, what it would change, and what it would leave, then stop. Do not edit code, tests, or config until he asks for the change ("fix it", "do it", "implement it", "go ahead", "make the change"). "Open an issue" means research enough to write it, then file it. A hover, a card, or any other fix mentioned in that request goes in the issue body and is not implemented. "Implement a ticket" means read the ticket, understand it, ask any clarifying questions, and implement only after those are answered. If he objects that you did something he did not ask for, apologize and stop. Do not revert or otherwise undo the work unless he explicitly says to undo it.

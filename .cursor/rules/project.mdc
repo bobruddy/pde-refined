@@ -16,6 +16,9 @@ This repo does not build the LEA browser, does not run `pa_edu.publish`, and doe
 - **The workbook is the truth.** Refined numbers must round-trip to a cell (or long row) in a retained raw file. Analyses cite `document.source_url`.
 - **Do not invent structure.** Keep PDE’s published grain. Budget and actuals stay apart. Parent accounts are not added to their children. Equalized mills are not “the millage.”
 - **Fail loud on unknown layouts.** New or moved headers stay `review` until a parser rule and a check exist. Never “best effort” melt unknown columns into facts.
+- When the pipeline fails loud, open one GitHub issue per distinct cause. Put the catalog id or check message, the file or document id, the exact error text, and the PDE source URL in the body.
+- Keep the entry in `review` (or the failing check red) until the issue's handling code lands. Reference the issue number in a comment next to the `review` entry in `sources/catalog.toml`.
+- Closing the issue requires either a parser rule plus a `sources/checks.toml` cell and test, or an explicit decision recorded in the issue to leave the file in `review`.
 - **Identity stays text.** AUN is a 9-digit string. School numbers stay text (`9999`, `0`, `LEAW`). Excel floats must not corrupt codes.
 - **Empty is not zero.** A reported zero is a row. A missing account or suppressed enrollment cell is absence (or null), not `0`.
 
