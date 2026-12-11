@@ -429,3 +429,65 @@ def test_source_zip_is_chunked_rather_than_buffered(tmp_path: Path) -> None:
         assert hashlib.sha256(archive.read("enrollment-2024--Enrollment.xlsx")).hexdigest() == record["sha256"]
     finally:
         server.shutdown()
+
+
+def _error_body(url: str) -> tuple[int, bytes]:
+    try:
+        urlopen(url)
+    except HTTPError as error:
+        return error.code, error.read()
+    else:
+        raise AssertionError(f"{url} was served")
+
+
+def test_overlong_source_table_names_are_404(tmp_path: Path) -> None:
+    _data_dir, refined = _data(tmp_path)
+    pd.DataFrame({"aun": ["101260303"]}).to_parquet(refined / "lea.parquet", index=False)
+    server, port = _server(refined)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        code, unknown = _error_body(f"{base}/sources/not_a_table.zip")
+        assert code == 404
+        assert unknown
+        for length in (300, 4000):
+            name = "a" * length
+            long_code, body = _error_body(f"{base}/sources/{name}.zip")
+            assert long_code == 404
+            assert body == unknown
+    finally:
+        server.shutdown()
+
+
+def test_nul_in_index_path_is_listed_missing(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    present = _retain(
+        data, catalog_id="gfb-2024", source_id="gfb", filename="Budget.xlsx",
+        content=_workbook("kept"), school_year=2024,
+        source_url="https://www.pa.gov/files/Budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    broken = _retain(
+        data, catalog_id="gfb-2023", source_id="gfb", filename="Old.xlsx",
+        content=_workbook("nul"), school_year=2023,
+        source_url="https://www.pa.gov/files/Old.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    index = load_index(data)
+    index["documents"][broken["document_id"]]["path"] = str(data / "raw" / "gfb" / "bad\x00name.xlsx")
+    save_index(data, index)
+    pd.DataFrame({
+        "document_id": [present["document_id"], broken["document_id"]],
+    }).to_parquet(refined / "gfb_expenditure.parquet", index=False)
+    server, port = _server(refined)
+    try:
+        response, archive = _open_zip(port, "gfb_expenditure")
+        assert response.status == 200
+        assert "gfb-2024--Budget.xlsx" in archive.namelist()
+        assert hashlib.sha256(archive.read("gfb-2024--Budget.xlsx")).hexdigest() == present["sha256"]
+        note = archive.read("MISSING.txt").decode()
+        assert "gfb-2023--Old.xlsx" in note
+        assert broken["sha256"] in note
+        raw = b"".join(archive.read(name) for name in archive.namelist())
+        assert _workbook("nul") not in raw
+    finally:
+        server.shutdown()
