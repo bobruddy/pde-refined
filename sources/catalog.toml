@@ -134,6 +134,7 @@ parser = "afr"
 status = "stable"
 school_year = 2024
 
+# Stays in review (issue #11): each year sheet is one row per LEA of function totals, with parent functions beside their children and no fund, object, or program, so the amounts cannot be stored on the afr_expenditure grain.
 [[document]]
 id = "afr-expdetail"
 source_id = "afr_reference"
@@ -142,6 +143,7 @@ page_url = "https://www.pa.gov/agencies/education/programs-and-services/schools/
 parser = "afr"
 status = "review"
 
+# Stays in review (issue #11): each year sheet is one row per LEA of object totals, with Object 200 beside Object 220 and Object 230 and no function or fund, so the amounts cannot be stored on the afr_expenditure grain.
 [[document]]
 id = "afr-majorobject"
 source_id = "afr_reference"
