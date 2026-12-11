@@ -57,10 +57,16 @@ scripts/refresh.sh <preview|uat|prod>             # refine, personnel, check, sm
 
 `refresh.sh` ends with `python -m pa_edu.smoke`, which downloads `/pde.duckdb` through the service's own URL and queries it. A deploy is not finished until that passes.
 
-## Jenkins items (made by hand)
+## Jenkins items
 
-1. **`pde-refined`**: Multibranch Pipeline, GitHub source `bobruddy/pde-refined`, build configuration by `Jenkinsfile`.
-2. **`pde-refined-install`**: Pipeline, definition "Pipeline script from SCM", repository `https://github.com/bobruddy/pde-refined.git`, branch `main`, script path `Jenkinsfile.install`. The agent label is inside the file: `education`.
+Both exist on the Jenkins controller (created through its HTTP API on 2026-12-10). The job settings live in Jenkins, not in git. Copies of what was posted are in `operations/jenkins/`.
+
+1. **`pde-refined`**: Multibranch Pipeline, git source `https://github.com/bobruddy/pde-refined.git` (public, no credential), branch discovery, script path `Jenkinsfile`, polled about every 2 minutes. Same shape as `agimba-crm-mb`.
+2. **`pde-refined-install`**: Pipeline from SCM, same repository, branch `*/main`, script path `Jenkinsfile.install`, string parameter `tag` (default `uat`). The daily timer is declared in the Jenkinsfile.
+
+To recreate one, POST the XML to `<jenkins>/createItem?name=<job>` with a crumb from `/crumbIssuer`.
+
+First runs, 2026-12-10: `pde-refined` `main` #1 (UAT), a throwaway branch (preview), and `pde-refined-install` #1 with `tag=uat` (production) all passed pytest, deploy, refine, personnel, check, and the smoke test.
 
 ## Moving production to `elm` later
 
