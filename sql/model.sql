@@ -49,6 +49,9 @@ SELECT * FROM read_parquet('data/refined/enrollment_race.parquet');
 CREATE OR REPLACE VIEW enrollment_low_income AS
 SELECT * FROM read_parquet('data/refined/enrollment_low_income.parquet');
 
+CREATE OR REPLACE VIEW enrollment_low_income_school AS
+SELECT * FROM read_parquet('data/refined/enrollment_low_income_school.parquet');
+
 CREATE OR REPLACE VIEW enrollment_iep AS
 SELECT * FROM read_parquet('data/refined/enrollment_iep.parquet');
 

@@ -108,6 +108,10 @@ COLUMNS = {
         "aun", "school_year", "lea_name", "lea_type",
         "low_income_enrollment", "total_enrollment", "pct_low_income", "document_id",
     ],
+    "enrollment_low_income_school": [
+        "aun", "school_number", "school_year", "lea_name", "lea_type", "school_name",
+        "total_enrollment", "low_income_enrollment", "pct_low_income", "document_id",
+    ],
     "enrollment_iep": [
         "aun", "school_year", "lea_name",
         "iep_enrollment", "total_enrollment", "pct_iep", "document_id",
@@ -200,6 +204,7 @@ SORT = {
     "enrollment_gender": ["school_year", "aun", "school_number", "gender", "grade_code"],
     "enrollment_race": ["school_year", "aun", "race", "grade_code"],
     "enrollment_low_income": ["school_year", "aun"],
+    "enrollment_low_income_school": ["school_year", "aun", "school_number"],
     "enrollment_iep": ["school_year", "aun"],
     "assessment_result": [
         "school_year", "assessment", "aun", "subject", "grade", "student_group",

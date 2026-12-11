@@ -1,6 +1,6 @@
 # Schema
 
-Schema version `1`. This page is the contract. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
+Schema version `2`. This page is the contract. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
 
 `school_year` on a fact is the four-digit start year (`2024` is 2024–25). Unless a table says otherwise, it is the catalog `school_year` of the file that produced the row, not a year parsed out of a header.
 
@@ -8,7 +8,7 @@ A missing cell stays null. A reported zero is a row. `aun` and `school_number` a
 
 ## Version
 
-`dataset.schema_version` is an integer. This contract is `1`.
+`dataset.schema_version` is an integer. This contract is `2`.
 
 - Adding a column or a view bumps the version.
 - Changing a grain bumps the version and is a separate change. It is not folded into a column or a view being added.
@@ -20,6 +20,7 @@ A missing cell stays null. A reported zero is a row. `aun` and `school_number` a
 - `enrollment_gender` or `enrollment_race` and `enrollment`. Gender and race are the same students counted again. `enrollment_race` has no school number.
 - `afr_expenditure_school` and `afr_expenditure`. The school file is the building split of the LEA actual for the years a building file was published. It is not more dollars.
 - `professional_assignment.annual_salary`. That figure is the person's total at the LEA, repeated on every assignment. Sum `professional_staff.annual_salary`.
+- `enrollment_low_income_school` and `enrollment_low_income`. School rows and the LEA rows are different grains. The `LI>30%` sheet is a subset of the school sheet and is not stored.
 
 ## Types that survive a round trip
 
@@ -188,6 +189,18 @@ Grain `aun` × `school_year`. `check.GRAIN` enforces that key.
 
 `school_year` is the catalog year of that file. `document_id` is that file.
 
+### `enrollment_low_income_school`
+
+Grain `aun` × `school_number` × `school_year`. `check.GRAIN` enforces that key.
+
+`low_income_enrollment` and `total_enrollment` are the published counts. A blank count is null. A published zero stays zero. `pct_low_income` is the published percentage on a 0–100 scale. From 2008 on, the workbook cell is a fraction and the stored value is that fraction times 100. The 2005–2007 files carry a percent only, already on that scale, so `total_enrollment` and `low_income_enrollment` are null for the years those files are loaded. A blank percent is null. The text `Not Submitted by LEA` is null.
+
+`lea_name`, `lea_type`, and `school_name` are the values printed on that file. A column the file does not publish is null. `school_year` is the catalog year of that file. `document_id` is that file.
+
+School rows and `enrollment_low_income` are different grains. Do not add them together. The `LI>30%` sheet is a subset of the school sheet and is not stored.
+
+`low-income-2005` is not in this table. Ten repeated school keys in that file cannot be loaded without guessing.
+
 ### `enrollment_iep`
 
 Grain `aun` × `school_year`. `check.GRAIN` enforces that key.
@@ -331,7 +344,7 @@ One row. Build metadata, not a fact table. No `aun` and no `document_id`. It is 
 
 | Column | Type | Value |
 | --- | --- | --- |
-| `schema_version` | integer | `1`. Bump it when a later change adds a column or a view. A grain change is its own issue and bumps it there |
+| `schema_version` | integer | `2`. Bump it when a later change adds a column or a view. A grain change is its own issue and bumps it there |
 | `git_sha` | text | `PDE_GIT_SHA` when set, otherwise `git rev-parse HEAD` when the code is a checkout, otherwise empty |
 | `refined_at` | timestamp (UTC) | When the DuckDB file was written |
 

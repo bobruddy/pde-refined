@@ -78,7 +78,7 @@ def test_local_file_reads_parquet_and_cites_the_document(tmp_path: Path, monkeyp
         assert connection.execute("SELECT typeof(aun) FROM afr_general_fund LIMIT 1").fetchone()[0] == "VARCHAR"
         assert connection.execute("SELECT aun FROM afr_general_fund").fetchone()[0] == "101260303"
         version, sha, refined_at = connection.execute("SELECT schema_version, git_sha, refined_at FROM dataset").fetchone()
-        assert version == SCHEMA_VERSION == 1
+        assert version == SCHEMA_VERSION == 2
         assert isinstance(sha, str)
         assert refined_at is not None
         assert connection.execute("SELECT count(*) FROM dataset").fetchone()[0] == 1
@@ -174,7 +174,7 @@ def test_downloadable_file_names_the_configured_url_and_serves(tmp_path: Path, m
                 """
             ).fetchone()
             assert (total, aun, source) == (7.0, "101260303", "https://example.test/afr.xlsx")
-            assert query.execute("SELECT schema_version FROM dataset").fetchone()[0] == 1
+            assert query.execute("SELECT schema_version FROM dataset").fetchone()[0] == 2
         finally:
             query.close()
 

@@ -24,7 +24,7 @@ import duckdb
 
 from pa_edu.common import ROOT
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 PARQUET_URL_ENV = "PDE_PARQUET_URL"
 LOCAL_PREFIX = "data/refined"
 DATABASE_NAME = "pde.duckdb"

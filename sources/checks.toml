@@ -135,6 +135,47 @@ aun = "112011103"
 school_year = 2024
 aun = "124150002"
 
+# School grain. 2006–2007 are a percent only. 2008, 2014, and 2025 publish counts.
+[[low_income_school_cell]]
+school_year = 2006
+aun = "112011103"
+school_number = "3"
+
+[[low_income_school_cell]]
+school_year = 2006
+aun = "113361703"
+school_number = "2523"
+
+[[low_income_school_cell]]
+school_year = 2007
+aun = "124150002"
+school_number = "7691"
+
+[[low_income_school_cell]]
+school_year = 2007
+aun = "119350303"
+school_number = "6398"
+
+[[low_income_school_cell]]
+school_year = 2008
+aun = "124150002"
+school_number = "7691"
+
+[[low_income_school_cell]]
+school_year = 2008
+aun = "120450003"
+school_number = "7866"
+
+[[low_income_school_cell]]
+school_year = 2014
+aun = "124150002"
+school_number = "7691"
+
+[[low_income_school_cell]]
+school_year = 2025
+aun = "124150002"
+school_number = "7691"
+
 [[iep_cell]]
 school_year = 2024
 aun = "101260303"
