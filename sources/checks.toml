@@ -357,3 +357,35 @@ nces_leaid = "4202100"
 school_year = 2008
 aun = "127041903"
 nces_leaid = "4205210"
+
+# Function totals from the multi-year expenditure-detail workbook.
+[[afr_function_total_cell]]
+school_year = 2015
+aun = "112011103"
+function_code = "1110"
+
+[[afr_function_total_cell]]
+school_year = 2021
+aun = "112011103"
+function_code = "1110"
+
+[[afr_function_total_cell]]
+school_year = 2024
+aun = "112011103"
+function_code = "1110"
+
+# Object totals from the multi-year major-object workbook.
+[[afr_object_total_cell]]
+school_year = 2015
+aun = "112011103"
+object_code = "220"
+
+[[afr_object_total_cell]]
+school_year = 2021
+aun = "112011103"
+object_code = "220"
+
+[[afr_object_total_cell]]
+school_year = 2024
+aun = "112011103"
+object_code = "220"

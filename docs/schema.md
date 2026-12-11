@@ -1,6 +1,6 @@
 # Schema
 
-Schema version `2`. This page is the contract. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
+Schema version `3`. This page is the contract. The parquet files are the stored form. `refine.COLUMNS` is the column list. This page does not add a column or a grain.
 
 `school_year` on a fact is the four-digit start year (`2024` is 2024–25). Unless a table says otherwise, it is the catalog `school_year` of the file that produced the row, not a year parsed out of a header.
 
@@ -8,7 +8,7 @@ A missing cell stays null. A reported zero is a row. `aun` and `school_number` a
 
 ## Version
 
-`dataset.schema_version` is an integer. This contract is `2`.
+`dataset.schema_version` is an integer. This contract is `3`.
 
 - Adding a column or a view bumps the version.
 - Changing a grain bumps the version and is a separate change. It is not folded into a column or a view being added.
@@ -21,6 +21,7 @@ A missing cell stays null. A reported zero is a row. `aun` and `school_number` a
 - `afr_expenditure_school` and `afr_expenditure`. The school file is the building split of the LEA actual for the years a building file was published. It is not more dollars.
 - `professional_assignment.annual_salary`. That figure is the person's total at the LEA, repeated on every assignment. Sum `professional_staff.annual_salary`.
 - `enrollment_low_income_school` and `enrollment_low_income`. School rows and the LEA rows are different grains. The `LI>30%` sheet is a subset of the school sheet and is not stored.
+- `afr_function_total` or `afr_object_total` and `afr_expenditure`. The reference totals already include the ledger lines, and a parent column already includes its children.
 
 ## Types that survive a round trip
 
@@ -156,6 +157,26 @@ Sum `amount`. That column is `total_amount` when the workbook filled it, and `am
 Attributes: `rollup_fund_code`, `rollup1_account_code`, `rollup2_account_code`, `rollup3_account_code`.
 
 `school_year` is the catalog year of the Annual Financial Report file. `document_id` is that file.
+
+### `afr_function_total`
+
+Grain `aun` × `school_year` × `function_code`. `check.GRAIN` enforces that key.
+
+`amount` is the published total for that function. `parent_code` is the nearest ancestor code that is itself a column on that year's sheet, or null for a top-level code. The ancestor is found by the same prefix rule as `refine._major_function`: zero the rightmost non-zero digit and repeat until a column on that sheet matches. A code ending in `000` has a null `parent_code`. Summing `amount` across function codes counts a parent and its children twice.
+
+These are totals by function for the amounts the workbook reports; they are not ledger lines; do not add `afr_expenditure` rows to them; do not add a parent to its children; the grand total columns equal the sum of the top-level codes where the workbook ties out and are not stored; one 2020-21 object sheet has published rows that do not tie out.
+
+The sheets cover 2015-16 through 2024-25. `school_year` is the start year in the sheet name (`2024-25` is `2024`), not a catalog year. Every row cites that workbook's `document_id`. There is no `fund_code`. The workbook does not state a fund.
+
+### `afr_object_total`
+
+Grain `aun` × `school_year` × `object_code`. `check.GRAIN` enforces that key.
+
+`amount` is the published total for that object. `parent_code` is the nearest ancestor code that is itself a column on that year's sheet, or null for a top-level code. `220` and `230` have parent `200`. The columns ending in `00` are top-level. Summing `amount` across object codes counts `200` together with `220` and `230`.
+
+These are totals by object for the amounts the workbook reports; they are not ledger lines; do not add `afr_expenditure` rows to them; do not add a parent to its children; the grand total columns equal the sum of the top-level codes where the workbook ties out and are not stored; one 2020-21 object sheet has published rows that do not tie out.
+
+The sheets cover 2014-15 through 2024-25. `school_year` is the start year in the sheet name (`2024-25` is `2024`), not a catalog year. Every row cites that workbook's `document_id`. There is no `fund_code`. The workbook does not state a fund.
 
 ### `enrollment`
 
@@ -344,7 +365,7 @@ One row. Build metadata, not a fact table. No `aun` and no `document_id`. It is 
 
 | Column | Type | Value |
 | --- | --- | --- |
-| `schema_version` | integer | `2`. Bump it when a later change adds a column or a view. A grain change is its own issue and bumps it there |
+| `schema_version` | integer | `3`. Bump it when a later change adds a column or a view. A grain change is its own issue and bumps it there |
 | `git_sha` | text | `PDE_GIT_SHA` when set, otherwise `git rev-parse HEAD` when the code is a checkout, otherwise empty |
 | `refined_at` | timestamp (UTC) | When the DuckDB file was written |
 
