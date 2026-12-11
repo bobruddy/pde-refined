@@ -321,6 +321,7 @@ parser = "enrollment"
 status = "stable"
 school_year = 2010
 
+# Stays in review (issue #9): "School Enrollments" has no AUN and no school number, so the rows cannot be stored on the enrollment grain.
 [[document]]
 id = "enrollment-2004"
 source_id = "enrollment"
@@ -330,6 +331,7 @@ parser = "enrollment"
 status = "review"
 school_year = 2004
 
+# Stays in review (issue #9): "School Enrollments by LEA" has no AUN and no school number, so the rows cannot be stored on the enrollment grain.
 [[document]]
 id = "enrollment-2005"
 source_id = "enrollment"
@@ -339,6 +341,7 @@ parser = "enrollment"
 status = "review"
 school_year = 2005
 
+# Stays in review (issue #9): "School Enrollments" has no AUN and no school number, so the rows cannot be stored on the enrollment grain.
 [[document]]
 id = "enrollment-2006"
 source_id = "enrollment"
@@ -348,6 +351,7 @@ parser = "enrollment"
 status = "review"
 school_year = 2006
 
+# Stays in review (issue #9): Detail Report repeats 2007-08 through 2011-12, which the stable per-year files already provide, so it is not a second source of enrollment rows.
 [[document]]
 id = "enrollment-2007-2012"
 source_id = "enrollment"
@@ -356,6 +360,7 @@ page_url = "https://www.pa.gov/agencies/education/data-and-reporting/enrollment"
 parser = "enrollment"
 status = "review"
 
+# Stays in review (issue #9): "10 Year LEA Enrollment" repeats 2015-16 through 2025-26 LEA totals already summed from the stable per-year school files, and it has no school or grade grain.
 [[document]]
 id = "enrollment-consolidated"
 source_id = "enrollment"
