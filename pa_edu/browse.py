@@ -1,11 +1,11 @@
 """Paginated HTML view of one refined Parquet file.
 
 The data service links each table name here. The Parquet download stays at
-``/refined/<table>.parquet``. The source-workbook list and
-``/sources/<table>.zip`` use the same membership. A page is a DuckDB query
-with a limit, so the browser does not load the whole file. Each column has a
-sort control and a filter control. Filters on different columns are combined
-with AND.
+``/refined/<table>.parquet``. One line gives the file count, the size, and
+the link to ``/sources/<table>.zip``. Both use ``documents_for``. A page is a
+DuckDB query with a limit, so the browser does not load the whole file. Each
+column has a sort control and a filter control. Filters on different columns
+are combined with AND.
 """
 
 from __future__ import annotations
@@ -202,47 +202,36 @@ def _document(file_name: str, body: str) -> str:
 
 def _source_workbooks(file_name: str, documents: list[dict]) -> str:
     if not documents:
-        return (
-            "<h2>Source workbooks</h2>"
-            "<p>Derived from other tables; no single source workbook.</p>"
-        )
-    rows = "".join(_source_row(doc) for doc in documents)
+        stem = file_name.removesuffix(".parquet")
+        if stem == "grade":
+            return '<p class="sources">Built into the code; no source workbook.</p>'
+        return '<p class="sources">Derived from other tables; no single source workbook.</p>'
+    count = len(documents)
+    total = sum(size for size in (doc.get("size") for doc in documents) if isinstance(size, int))
+    noun = "file" if count == 1 else "files"
+    label = f"Source workbooks: {count} {noun}, {_format_size(total)}"
     stem = file_name.removesuffix(".parquet")
-    download = ""
     if file_name.endswith(".parquet") and TABLE_STEM.fullmatch(stem):
         href = html.escape(f"/sources/{stem}.zip", quote=True)
-        download = f'<p><a href="{href}">Download all workbooks (zip)</a></p>'
-    return (
-        "<h2>Source workbooks</h2>"
-        '<div class="wrap"><table><thead><tr>'
-        "<th>Catalog id</th><th>School year</th><th>File</th>"
-        "<th class=\"num\">Size</th><th>sha256</th>"
-        "<th>PDE file</th><th>PDE page</th>"
-        f"</tr></thead>{rows}</table></div>"
-        f"{download}"
-    )
+        return f'<p class="sources">{label} — <a href="{href}">Download zip</a></p>'
+    return f'<p class="sources">{html.escape(label)}</p>'
 
 
-def _source_row(doc: dict) -> str:
-    year = "" if doc.get("school_year") is None else str(doc["school_year"])
-    size = "" if doc.get("size") is None else str(doc["size"])
-    return (
-        "<tr>"
-        f"<td>{html.escape(str(doc.get('catalog_id') or ''))}</td>"
-        f"<td>{html.escape(year)}</td>"
-        f"<td>{html.escape(str(doc.get('filename') or ''))}</td>"
-        f"<td class=\"num\">{html.escape(size)}</td>"
-        f"<td>{html.escape(str(doc.get('sha256') or ''))}</td>"
-        f"<td>{_external_link(str(doc.get('source_url') or ''))}</td>"
-        f"<td>{_external_link(str(doc.get('page_url') or ''))}</td>"
-        "</tr>"
-    )
-
-
-def _external_link(url: str) -> str:
-    href = html.escape(url, quote=True)
-    text = html.escape(url)
-    return f'<a href="{href}" rel="noopener noreferrer">{text}</a>'
+def _format_size(size: int) -> str:
+    """Binary units, so a table near 138 MiB reads ``138 MB``."""
+    if size < 1024:
+        return f"{size} B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB", "TB"):
+        value /= 1024
+        if value < 1024 or unit == "TB":
+            if value >= 10:
+                return f"{int(value + 0.5)} {unit}"
+            text = f"{value:.1f}"
+            if text.endswith(".0"):
+                text = text[:-2]
+            return f"{text} {unit}"
+    return f"{size} B"
 
 
 def _links(file_name: str) -> str:
@@ -552,8 +541,7 @@ _CSS = """
 body { font: 15px/1.45 system-ui, sans-serif; margin: 1.25rem; color: #1c1917;
        background: #fafaf9; }
 h1 { font-size: 1.4rem; margin: 0.2rem 0; }
-h2 { font-size: 1.05rem; margin: 1.2rem 0 0.35rem; }
-.meta { color: #57534e; }
+.meta, .sources { color: #57534e; }
 .tools, .pager { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
 .pager { align-items: center; }
 label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.85rem; color: #57534e; }

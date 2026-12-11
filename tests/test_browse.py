@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 import pandas as pd
 
-from pa_edu.browse import render_browse
+from pa_edu.browse import _format_size, render_browse
 from pa_edu.catalog import CatalogEntry
 from pa_edu.serve import Handler
 from pa_edu.sources import documents_for
@@ -250,8 +250,9 @@ def _retain(data: Path, **kwargs) -> dict:
     return store_bytes(entry, kwargs["content"], data, load_index(data), kwargs["filename"])
 
 
-def _source_section(page: str) -> str:
-    return page.split("<h2>Source workbooks</h2>", 1)[1].lstrip()
+def _source_line(page: str) -> str:
+    start = page.index('<p class="sources">')
+    return page[start:page.index("</p>", start) + 4]
 
 
 def test_source_section_matches_the_zip_membership(tmp_path: Path) -> None:
@@ -284,25 +285,26 @@ def test_source_section_matches_the_zip_membership(tmp_path: Path) -> None:
     documents = documents_for(refined / "gfb_expenditure.parquet", tmp_path)
     assert [doc["document_id"] for doc in documents] == [record["document_id"]]
     page = render_browse(refined / "gfb_expenditure.parquet")
-    section = _source_section(page)
-    assert "Derived from other tables" not in section
-    assert "gfb-2024" in section
-    assert "2024" in section
-    assert "Budget&lt;script&gt;.xlsx" in section
-    assert record["sha256"] in section
-    assert str(Path(record["path"]).stat().st_size) in section
-    assert 'rel="noopener noreferrer"' in section
-    assert 'href="https://www.pa.gov/files/Budget.xlsx?q=&lt;script&gt;&amp;x=1"' in section
-    assert 'href="https://www.pa.gov/agencies/education?y=2"' in section
+    section = _source_line(page)
+    total = sum(doc["size"] for doc in documents if doc["size"] is not None)
+    assert section == (
+        f'<p class="sources">Source workbooks: 1 file, {_format_size(total)}'
+        ' — <a href="/sources/gfb_expenditure.zip">Download zip</a></p>'
+    )
+    assert "<table>" not in section
+    assert "Catalog id" not in page
+    assert "sha256" not in page
+    assert record["sha256"] not in page
+    assert "pa.gov" not in page
+    assert "noopener" not in page
+    assert "Download all workbooks" not in page
     assert "<script>" not in page
     assert str(tmp_path) not in page
-    assert 'href="/sources/gfb_expenditure.zip"' in section
-    assert "Download all workbooks (zip)" in section
-    assert other["catalog_id"] not in section
+    assert other["catalog_id"] not in page
     server, port = _server(refined)
     try:
         served = urlopen(f"http://127.0.0.1:{port}/browse/gfb_expenditure.parquet").read().decode()
-        assert _source_section(served) == section
+        assert _source_line(served) == section
         head = urlopen(Request(f"http://127.0.0.1:{port}/browse/gfb_expenditure.parquet", method="HEAD"))
         assert head.status == 200
         assert head.read() == b""
@@ -339,14 +341,17 @@ def test_personnel_page_lists_years_from_the_same_membership(tmp_path: Path) -> 
     documents = documents_for(refined / "professional_assignment.parquet", tmp_path)
     assert [doc["catalog_id"] for doc in documents] == ["personnel-2024"]
     page = render_browse(refined / "professional_assignment.parquet")
-    section = _source_section(page)
-    assert "personnel-2024" in section
-    assert kept["sha256"] in section
-    assert "personnel-2022" not in section
-    assert 'href="/sources/professional_assignment.zip"' in section
-    assert 'rel="noopener noreferrer"' in section
-    assert "https://www.pa.gov/files/Staff.xlsx" in section
-    assert "https://www.pa.gov/agencies/education/staff" in section
+    section = _source_line(page)
+    total = sum(doc["size"] for doc in documents if doc["size"] is not None)
+    assert section == (
+        f'<p class="sources">Source workbooks: 1 file, {_format_size(total)}'
+        ' — <a href="/sources/professional_assignment.zip">Download zip</a></p>'
+    )
+    assert "personnel-2024" not in section
+    assert kept["sha256"] not in page
+    assert "personnel-2022" not in page
+    assert "pa.gov" not in page
+    assert "noopener" not in page
 
 
 def test_derived_tables_say_there_is_no_source_workbook(tmp_path: Path) -> None:
@@ -363,16 +368,22 @@ def test_derived_tables_say_there_is_no_source_workbook(tmp_path: Path) -> None:
         path = refined / f"{name}.parquet"
         pd.DataFrame(columns).to_parquet(path, index=False)
         page = render_browse(path)
-        section = _source_section(page)
-        assert section.startswith("<p>Derived from other tables; no single source workbook.</p>")
-        assert "Download all workbooks" not in page
+        section = _source_line(page)
+        if name == "grade":
+            assert section == "<p class=\"sources\">Built into the code; no source workbook.</p>"
+        else:
+            assert section == "<p class=\"sources\">Derived from other tables; no single source workbook.</p>"
+        assert "Download zip" not in page
         assert "/sources/" not in page
+        assert "<table>" not in section
     pd.DataFrame({"aun": ["101260303"], "document_id": [None]}).to_parquet(
         refined / "lea.parquet", index=False
     )
     blank = render_browse(refined / "lea.parquet")
-    assert "Derived from other tables; no single source workbook." in blank
-    assert "Download all workbooks" not in blank
+    assert _source_line(blank) == (
+        "<p class=\"sources\">Derived from other tables; no single source workbook.</p>"
+    )
+    assert "Download zip" not in blank
     server, port = _server(refined)
     try:
         try:
@@ -406,9 +417,127 @@ def test_a_missing_workbook_is_listed_without_a_size(tmp_path: Path) -> None:
     assert documents[0]["path"] is None
     assert documents[0]["sha256"] == record["sha256"]
     page = render_browse(refined / "gfb_expenditure.parquet")
-    section = _source_section(page)
-    assert "gfb-2023" in section
-    assert "Old.xlsx" in section
-    assert record["sha256"] in section
-    assert "<td class=\"num\"></td>" in section
-    assert 'href="/sources/gfb_expenditure.zip"' in section
+    section = _source_line(page)
+    assert section == (
+        '<p class="sources">Source workbooks: 1 file, 0 B'
+        ' — <a href="/sources/gfb_expenditure.zip">Download zip</a></p>'
+    )
+    assert "gfb-2023" not in section
+    assert "Old.xlsx" not in section
+    assert record["sha256"] not in page
+    assert "pa.gov" not in page
+
+
+def test_derived_page_links_the_feeder_zip_without_a_document_table(tmp_path: Path) -> None:
+    refined = tmp_path / "refined"
+    refined.mkdir()
+    first = _retain(
+        tmp_path,
+        catalog_id="enrollment-2023",
+        source_id="enrollment",
+        filename="Enrollment.xlsx",
+        content=_workbook("enroll 2023"),
+        school_year=2023,
+        source_url="https://www.pa.gov/files/Enrollment-2023.xlsx",
+        page_url="https://www.pa.gov/agencies/education/enrollment",
+    )
+    second = _retain(
+        tmp_path,
+        catalog_id="enrollment-2024",
+        source_id="enrollment",
+        filename="Enrollment.xlsx",
+        content=_workbook("enroll 2024"),
+        school_year=2024,
+        source_url="https://www.pa.gov/files/Enrollment-2024.xlsx",
+        page_url="https://www.pa.gov/agencies/education/enrollment",
+    )
+    _retain(
+        tmp_path,
+        catalog_id="enrollment-2022",
+        source_id="enrollment",
+        filename="Old.xlsx",
+        content=_workbook("not cited"),
+        school_year=2022,
+        source_url="https://www.pa.gov/files/Old-enrollment.xlsx",
+        page_url="https://www.pa.gov/agencies/education/enrollment",
+    )
+    budget = _retain(
+        tmp_path,
+        catalog_id="gfb-2024",
+        source_id="gfb",
+        filename="Budget.xlsx",
+        content=_workbook("budget"),
+        school_year=2024,
+        source_url="https://www.pa.gov/files/Budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    chart = _retain(
+        tmp_path,
+        catalog_id="chart-2024",
+        source_id="chart",
+        filename="Chart.pdf",
+        content=_workbook("chart"),
+        school_year=2024,
+        source_url="https://www.pa.gov/files/Chart.pdf",
+        page_url="https://www.pa.gov/agencies/education/chart",
+    )
+    pd.DataFrame({"document_id": [first["document_id"], second["document_id"], "missing-id"]}).to_parquet(
+        refined / "enrollment.parquet", index=False
+    )
+    pd.DataFrame({"document_id": [budget["document_id"]]}).to_parquet(
+        refined / "gfb_expenditure.parquet", index=False
+    )
+    pd.DataFrame({"aun": ["1"], "school_number": ["9999"], "school_name": ["Alpha"]}).to_parquet(
+        refined / "school.parquet", index=False
+    )
+    pd.DataFrame({"function_code": ["1000"], "object_code": ["100"]}).to_parquet(
+        refined / "account.parquet", index=False
+    )
+    pd.DataFrame({"kind": ["function"], "code": ["1000"]}).to_parquet(
+        refined / "chart_description.parquet", index=False
+    )
+    pd.DataFrame({"account_code": ["6111"]}).to_parquet(
+        refined / "revenue_account.parquet", index=False
+    )
+    pd.DataFrame({"grade_code": ["001"], "label": ["Grade 1"]}).to_parquet(
+        refined / "grade.parquet", index=False
+    )
+    expected = {
+        "school": [first["document_id"], second["document_id"]],
+        "account": [chart["document_id"], budget["document_id"]],
+        "chart_description": [chart["document_id"]],
+        "revenue_account": [chart["document_id"]],
+    }
+    for name, ids in expected.items():
+        documents = documents_for(refined / f"{name}.parquet", tmp_path)
+        assert [doc["document_id"] for doc in documents] == ids
+        page = render_browse(refined / f"{name}.parquet")
+        section = _source_line(page)
+        total = sum(doc["size"] for doc in documents if doc["size"] is not None)
+        noun = "file" if len(documents) == 1 else "files"
+        assert section == (
+            f'<p class="sources">Source workbooks: {len(documents)} {noun}, {_format_size(total)}'
+            f' — <a href="/sources/{name}.zip">Download zip</a></p>'
+        )
+        assert "<table>" not in section
+        assert "Catalog id" not in page
+        assert "PDE file" not in page
+        assert "pa.gov" not in page
+        assert "noopener" not in page
+        assert chart["sha256"] not in page
+    grade = render_browse(refined / "grade.parquet")
+    assert _source_line(grade) == "<p class=\"sources\">Built into the code; no source workbook.</p>"
+    assert "Download zip" not in grade
+    assert "/sources/" not in grade
+    server, port = _server(refined)
+    try:
+        served = urlopen(f"http://127.0.0.1:{port}/browse/account.parquet").read().decode()
+        assert _source_line(served) == _source_line(render_browse(refined / "account.parquet"))
+        try:
+            urlopen(f"http://127.0.0.1:{port}/sources/grade.zip")
+        except HTTPError as error:
+            assert error.code == 404
+        else:
+            raise AssertionError("grade zip was served")
+    finally:
+        server.shutdown()

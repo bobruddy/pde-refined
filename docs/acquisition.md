@@ -34,7 +34,7 @@ data/raw/<source_id>/<sha256>/<filename>
 
 The hash is the SHA-256 of the bytes. The same URL with new bytes is a new directory. The previous hash stays. `document_id` is `<catalog id>-<first 12 hex of the sha256>`.
 
-The data service streams those retained files for one table at `/sources/<table>.zip`. Membership is the table's own documents in this index (`professional_assignment` and `professional_staff` use the `personnel` documents for the years in the table). Nothing else under `data/raw` is served.
+The data service streams those retained files for one table at `/sources/<table>.zip`. Membership is the table's own documents in this index (`professional_assignment` and `professional_staff` use the `personnel` documents for the years in the table). `school`, `account`, `revenue_account`, and `chart_description` have no `document_id`; their zip is the feeder files named in `pa_edu/sources.py`. `refine.py` builds `school` from `enrollment`, `account` from the expenditure tables and the chart, `revenue_account` from the revenue tables and the chart, and `chart_description` from the chart. `grade` is `GRADE_LABELS` and has no zip. Nothing else under `data/raw` is served.
 
 ## Sheet extract
 

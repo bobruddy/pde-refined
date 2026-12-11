@@ -1,7 +1,9 @@
 """Workbooks that produced one refined table.
 
-``documents_for`` reads the table, then the raw index. ``/sources/<table>.zip``
-streams those retained files. Nothing else under ``data/raw`` is served.
+``documents_for`` reads the table, then the raw index. A derived table with no
+``document_id`` uses ``DERIVED_FEEDERS`` (the inputs in ``pa_edu/refine.py``).
+``/sources/<table>.zip`` streams those retained files. Nothing else under
+``data/raw`` is served.
 """
 
 from __future__ import annotations
@@ -19,20 +21,42 @@ ZIP_PATH = re.compile(r"/sources/([A-Za-z0-9_]+)\.zip\Z")
 CHUNK = 8 * 1024
 PERSONNEL_TABLES = frozenset({"professional_assignment", "professional_staff"})
 _MISSING_NAME = "MISSING.txt"
+# Tables with no document_id. The frames are the ones pa_edu/refine.py reads:
+# _school(enrollment); _account from gfb_expenditure, afr_expenditure, and
+# afr_expenditure_school, named from the chart; _revenue_account from
+# afr_revenue and gfb_revenue, named from the chart; _chart_description_frame
+# from the chart headings and paragraphs. `tables` contribute the documents of
+# that parquet. `source_ids` contribute every raw-index record with that
+# source_id. grade is not here: it is GRADE_LABELS in parse_enrollment.py.
+DERIVED_FEEDERS: dict[str, dict[str, tuple[str, ...]]] = {
+    "school": {"tables": ("enrollment",), "source_ids": ()},
+    "account": {
+        "tables": ("gfb_expenditure", "afr_expenditure", "afr_expenditure_school"),
+        "source_ids": ("chart",),
+    },
+    "revenue_account": {
+        "tables": ("afr_revenue", "gfb_revenue"),
+        "source_ids": ("chart",),
+    },
+    "chart_description": {"tables": (), "source_ids": ("chart",)},
+}
 
 
 def documents_for(table_path: Path, data_dir: Path) -> list[dict]:
     """Source documents for this table, in catalog order.
 
-    An empty list means the table has no resolvable workbook (derived, all-null
+    An empty list means nothing resolved (no feeder hit, all-null
     ``document_id``, or no index hit). Personnel tables use ``source_id``
-    ``personnel`` and the ``school_year`` values in the table. Every other
-    table uses its distinct ``document_id`` values. ``document`` is that case:
-    each row is a document, and only ids present in the raw index are kept.
+    ``personnel`` and the ``school_year`` values in the table. Derived tables
+    use ``DERIVED_FEEDERS``. Every other table uses its distinct
+    ``document_id`` values. ``document`` is that case: each row is a document,
+    and only ids present in the raw index are kept.
     """
     stem = _stem(table_path)
     if stem in PERSONNEL_TABLES:
         records = _personnel_records(table_path, data_dir)
+    elif stem in DERIVED_FEEDERS:
+        records = _derived_records(table_path, data_dir)
     else:
         records = _document_records(table_path, data_dir)
     rows = [_row(record, data_dir) for record in records]
@@ -84,6 +108,49 @@ def _personnel_records(table_path: Path, data_dir: Path) -> list[dict]:
         if _as_int(record.get("school_year")) in years:
             chosen.append(record)
     return _sorted(chosen)
+
+
+def _derived_records(table_path: Path, data_dir: Path) -> list[dict]:
+    """Union of feeder documents. The request does not choose the files."""
+    spec = DERIVED_FEEDERS[_stem(table_path)]
+    refined = table_path.parent
+    chosen: list[dict] = []
+    seen: set[str] = set()
+    for name in spec["tables"]:
+        feeder = _sibling_parquet(refined, name)
+        if feeder is None:
+            continue
+        for record in _document_records(feeder, data_dir):
+            _take(chosen, seen, record)
+    source_ids = set(spec["source_ids"])
+    if source_ids:
+        for record in _index_documents(data_dir):
+            if str(record.get("source_id") or "") not in source_ids:
+                continue
+            _take(chosen, seen, record)
+    return _sorted(chosen)
+
+
+def _take(chosen: list[dict], seen: set[str], record: dict) -> None:
+    document_id = str(record.get("document_id") or "")
+    if not document_id or document_id in seen:
+        return
+    seen.add(document_id)
+    chosen.append(record)
+
+
+def _sibling_parquet(refined: Path, name: str) -> Path | None:
+    """A feeder parquet beside the table, and not a path outside that directory."""
+    if not TABLE_STEM.fullmatch(name):
+        return None
+    try:
+        file = (refined / f"{name}.parquet").resolve()
+        root = refined.resolve()
+    except (OSError, ValueError):
+        return None
+    if file.parent != root or not file.is_file():
+        return None
+    return file
 
 
 def _document_records(table_path: Path, data_dir: Path) -> list[dict]:
