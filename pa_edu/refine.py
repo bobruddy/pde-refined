@@ -512,6 +512,10 @@ def _publish_frames(
         frames["cohort_graduation"],
     )
     frames["school"] = _school(frames["enrollment"])
+    frames["assessment_result_school"] = _fill_keystone_2014_aun(
+        frames["assessment_result_school"],
+        frames["school"],
+    )
     frames["grade"] = grade_table()
     frames["account"] = _account(frames, functions, objects)
     frames["revenue_account"] = _revenue_account(frames, revenues)
@@ -644,6 +648,51 @@ def _lea(
         }
     )
     return pd.concat([base, added], ignore_index=True)
+
+
+def _fill_keystone_2014_aun(facts: pd.DataFrame, school: pd.DataFrame) -> pd.DataFrame:
+    """Fill `aun` on the 2014 Keystone school rows from a unique school number.
+
+    That workbook has no AUN column. A school number that is missing from
+    `school`, or that belongs to more than one AUN, stops the run. The school
+    name is not used. Rows that already have an AUN are left as published.
+    """
+    if facts.empty:
+        return facts
+    year = pd.to_numeric(facts["school_year"], errors="coerce")
+    target = (
+        facts["aun"].isna()
+        & facts["assessment"].astype("string").eq("keystone")
+        & year.eq(2014)
+    )
+    other = facts["aun"].isna() & ~target
+    if other.any():
+        raise RuntimeError(f"assessment_result_school has {int(other.sum())} rows with no AUN")
+    if not target.any():
+        return facts
+    numbers = facts.loc[target, "school_number"].astype("string")
+    directory = school.dropna(subset=["school_number", "aun"]).copy()
+    directory["school_number"] = directory["school_number"].astype("string")
+    counts = directory.groupby("school_number")["aun"].nunique()
+    unique = counts[counts == 1].index
+    mapping = (
+        directory.loc[directory["school_number"].isin(unique)]
+        .drop_duplicates("school_number")
+        .set_index("school_number")["aun"]
+        .astype("string")
+    )
+    resolved = numbers.map(mapping)
+    if resolved.isna().any():
+        bad = numbers.loc[resolved.isna()].astype("string")
+        labels = sorted({token if token not in {"<NA>", "nan", "None"} else "<blank>" for token in bad})
+        shown = ", ".join(labels[:8])
+        extra = f" and {len(labels) - 8} more" if len(labels) > 8 else ""
+        raise RuntimeError(
+            f"keystone school 2014 has {len(labels)} school numbers with no unique AUN on school: {shown}{extra}"
+        )
+    out = facts.copy()
+    out.loc[resolved.index, "aun"] = resolved.astype("string")
+    return out
 
 
 def _school(enrollment: pd.DataFrame) -> pd.DataFrame:

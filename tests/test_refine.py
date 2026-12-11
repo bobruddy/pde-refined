@@ -25,9 +25,10 @@ from pa_edu.parse_retax import parse_retax
 from pa_edu.parse_assessment import parse_keystone, parse_keystone_school, parse_pssa, parse_pssa_school
 from pa_edu.parse_chart import descriptions_from_text, titles_from_text
 from pa_edu.parse_gfb import parse_gfb
-from pa_edu.refine import run
+from pa_edu.common import ROOT
+from pa_edu.refine import _fill_keystone_2014_aun, run
 from pa_edu.storage import load_index, store_bytes
-from pa_edu.catalog import CatalogEntry
+from pa_edu.catalog import CatalogEntry, load_catalog
 
 
 def _save(path: Path, sheets: dict[str, list[list]]) -> None:
@@ -1252,7 +1253,109 @@ def test_keystone_school_rejects_an_unknown_header(tmp_path: Path) -> None:
         parse_keystone_school(path, {"school_year": 2020, "document_id": "key-2020"})
 
 
-def test_keystone_school_does_not_parse_the_2015_layout(tmp_path: Path) -> None:
+def _keystone_2014_book(path: Path) -> None:
+    _save(
+        path,
+        {
+            "School_AssessmentProficiencyWit": [
+                ["2014 - 2015 School Accountability Assessment Results"],
+                ['"IS"  indicates that results are not counted where there are less than 11 students.'],
+                [
+                    "Schl", "District Name", "School Name", "Subject", "Grade", "Student_Group_Name",
+                    "N Scored", "Pct. Advanced", "Pct. Proficient", "Pct. Basic", "Pct. Below Basic", "Growth",
+                ],
+                [7691, "21ST CENTURY CYBER CS", "21ST CENTURY CYBER CS", "E", 11, "All Students", 124, 8.06, 71.77, 16.94, 3.23, None],
+                [7691, "21ST CENTURY CYBER CS", "21ST CENTURY CYBER CS", "E", "Total", "All Students", 124, 8.06, 71.77, 16.94, 3.23, 81],
+                [5273, "A W BEATTIE CAREER CENTER", "A W BEATTIE CAREER CENTER", "E", 11, "All Students", 7, "IS", "IS", "IS", "IS", None],
+                [5273, "A W BEATTIE CAREER CENTER", "A W BEATTIE CAREER CENTER", "M", 11, "All Students", 20, "NA", "NA", "NA", "NA", "NULL"],
+                [7691, "21ST CENTURY CYBER CS", "21ST CENTURY CYBER CS", "S", 11, "Historically Underperforming", 0, 9.09, 0, 15.15, 9.09, None],
+            ],
+        },
+    )
+
+
+def test_keystone_school_reads_the_2014_layout(tmp_path: Path) -> None:
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    frame = parse_keystone_school(path, {"school_year": 2014, "document_id": "key-2014"})["assessment_result_school"]
+    assert list(frame["subject"]) == ["e", "e", "e", "m", "s"]
+    assert list(frame["grade"]) == ["011", "total", "011", "011", "011"]
+    assert list(frame["school_number"]) == ["7691", "7691", "5273", "5273", "7691"]
+    assert frame["aun"].isna().all()
+    assert frame["county"].isna().all()
+    assert set(frame["school_year"]) == {2014}
+    assert set(frame["assessment"]) == {"keystone"}
+    assert set(frame["document_id"]) == {"key-2014"}
+    scored = frame.iloc[0]
+    assert scored["lea_name"] == "21ST CENTURY CYBER CS"
+    assert scored["school_name"] == "21ST CENTURY CYBER CS"
+    assert scored["student_group"] == "All Students"
+    assert scored["number_scored"] == 124
+    assert scored["pct_advanced"] == 8.06
+    assert scored["pct_proficient"] == 71.77
+    assert pd.isna(scored["pct_proficient_and_above"])
+    assert pd.isna(scored["growth"])
+    total = frame.iloc[1]
+    assert total["growth"] == 81
+    suppressed = frame.iloc[2]
+    assert suppressed["number_scored"] == 7
+    assert pd.isna(suppressed["pct_advanced"])
+    assert pd.isna(suppressed["pct_proficient"])
+    assert pd.isna(suppressed["pct_basic"])
+    assert pd.isna(suppressed["pct_below_basic"])
+    assert pd.isna(suppressed["growth"])
+    missing = frame.iloc[3]
+    assert missing["subject"] == "m"
+    assert pd.isna(missing["pct_advanced"])
+    assert pd.isna(missing["growth"])
+    zero = frame.iloc[4]
+    assert zero["subject"] == "s"
+    assert zero["number_scored"] == 0
+    assert zero["pct_proficient"] == 0
+    assert zero["student_group"] == "Historically Underperforming"
+    keys = ["aun", "school_number", "school_year", "assessment", "subject", "grade", "student_group"]
+    assert not frame.duplicated(keys).any()
+
+
+def test_keystone_school_reads_the_2014_layout_from_the_extract(tmp_path: Path) -> None:
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    document = {"school_year": 2014, "document_id": "key-2014"}
+    direct = parse_keystone_school(path, document)["assessment_result_school"]
+    data = tmp_path / "data"
+    index = load_index(data)
+    entry = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url=path.as_uri(),
+        page_url=path.as_uri(),
+        parser="keystone_school",
+        status="stable",
+        school_year=2014,
+    )
+    record = store_bytes(entry, path.read_bytes(), data, index, path.name)
+    from pa_edu.extract import ensure_extract, use_extract
+
+    record = ensure_extract(data, index, record)
+    with use_extract(path, record["extract_path"]):
+        extracted = parse_keystone_school(path, document)["assessment_result_school"]
+    assert list(extracted["school_number"]) == list(direct["school_number"])
+    assert list(extracted["subject"]) == list(direct["subject"])
+    assert list(extracted["grade"]) == list(direct["grade"])
+    assert extracted["aun"].isna().all()
+    pd.testing.assert_series_equal(
+        extracted["pct_advanced"].reset_index(drop=True),
+        direct["pct_advanced"].reset_index(drop=True),
+        check_names=False,
+    )
+    pd.testing.assert_series_equal(
+        extracted["growth"].reset_index(drop=True),
+        direct["growth"].reset_index(drop=True),
+        check_names=False,
+    )
+
+
+def test_keystone_school_rejects_an_unknown_2014_header(tmp_path: Path) -> None:
     path = tmp_path / "school.xlsx"
     _save(
         path,
@@ -1262,13 +1365,169 @@ def test_keystone_school_does_not_parse_the_2015_layout(tmp_path: Path) -> None:
                 [
                     "Schl", "District Name", "School Name", "Subject", "Grade", "Student_Group_Name",
                     "N Scored", "Pct. Advanced", "Pct. Proficient", "Pct. Basic", "Pct. Below Basic", "Growth",
+                    "Difference in Number Scored From 2019",
                 ],
-                ["7691", "21ST CENTURY CYBER CS", "21ST CENTURY CYBER CS", "A", 11, "All Students", 20, 1, 2, 3, 4, 75],
+                [7691, "21ST CENTURY CYBER CS", "21ST CENTURY CYBER CS", "E", 11, "All Students", 124, 8.06, 71.77, 16.94, 3.23, None, 4],
             ],
         },
     )
-    with pytest.raises(ValueError, match="school sheets"):
+    with pytest.raises(ValueError, match="unknown columns"):
         parse_keystone_school(path, {"school_year": 2014, "document_id": "key-2014"})
+
+
+def test_pssa_school_rejects_the_2014_keystone_layout(tmp_path: Path) -> None:
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    with pytest.raises(ValueError, match="school sheets"):
+        parse_pssa_school(path, {"school_year": 2014, "document_id": "pssa-2014"})
+
+
+def test_keystone_2014_aun_comes_from_the_school_number_only() -> None:
+    facts = pd.DataFrame([
+        {
+            "aun": pd.NA,
+            "school_number": "7691",
+            "school_name": "21ST CENTURY CYBER CS",
+            "school_year": 2014,
+            "assessment": "keystone",
+            "subject": "e",
+            "grade": "011",
+            "student_group": "All Students",
+        },
+        {
+            "aun": "111111111",
+            "school_number": "7691",
+            "school_name": "ALREADY PUBLISHED",
+            "school_year": 2015,
+            "assessment": "keystone",
+            "subject": "algebra_i",
+            "grade": "011",
+            "student_group": "All Students",
+        },
+    ])
+    school = pd.DataFrame([
+        {"aun": "124150002", "school_number": "7691", "school_name": "NOT THE FILE NAME"},
+    ])
+    filled = _fill_keystone_2014_aun(facts, school)
+    assert filled.iloc[0]["aun"] == "124150002"
+    assert filled.iloc[0]["school_name"] == "21ST CENTURY CYBER CS"
+    assert filled.iloc[1]["aun"] == "111111111"
+    collided = pd.concat([
+        school,
+        pd.DataFrame([{"aun": "999999999", "school_number": "7691", "school_name": "OTHER"}]),
+    ], ignore_index=True)
+    with pytest.raises(RuntimeError, match="no unique AUN"):
+        _fill_keystone_2014_aun(facts, collided)
+    with pytest.raises(RuntimeError, match="no unique AUN"):
+        _fill_keystone_2014_aun(facts, school.iloc[0:0])
+    later = facts.copy()
+    later.loc[0, "school_year"] = 2015
+    with pytest.raises(RuntimeError, match="rows with no AUN"):
+        _fill_keystone_2014_aun(later, school)
+
+
+def test_keystone_2014_does_not_repeat_a_later_stable_school_year(tmp_path: Path) -> None:
+    entries = [
+        entry
+        for entry in load_catalog(ROOT / "sources" / "catalog.toml")
+        if entry.parser == "keystone_school" and entry.status == "stable" and entry.school_year == 2014
+    ]
+    assert [entry.id for entry in entries] == ["keystone-school-2014"]
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    frame = parse_keystone_school(path, {"school_year": 2014, "document_id": "key-2014"})["assessment_result_school"]
+    school = pd.DataFrame([
+        {"aun": "124150002", "school_number": "7691", "school_name": "21st Century Cyber CS"},
+        {"aun": "103020407", "school_number": "5273", "school_name": "A W Beattie Career Center"},
+    ])
+    filled = _fill_keystone_2014_aun(frame, school)
+    assert filled["aun"].notna().all()
+    later = filled.copy()
+    later["school_year"] = 2015
+    later["document_id"] = "key-2015"
+    both = pd.concat([filled, later], ignore_index=True)
+    keys = GRAIN["assessment_result_school"]
+    assert not filled.duplicated(keys).any()
+    assert not both.duplicated(keys).any()
+    assert set(filled["school_year"]) == {2014}
+    assert set(later["school_year"]) == {2015}
+
+
+def test_keystone_2014_school_cells_round_trip_from_the_workbook(tmp_path: Path) -> None:
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    index = {
+        "current": {"keystone-school-2014": "doc-1"},
+        "documents": {
+            "doc-1": {
+                "parser": "keystone_school",
+                "status": "stable",
+                "school_year": 2014,
+                "path": str(path),
+                "catalog_id": "keystone-school-2014",
+            }
+        },
+    }
+    rows = [
+        {
+            "aun": "124150002",
+            "school_number": "7691",
+            "school_year": 2014,
+            "assessment": "keystone",
+            "subject": "e",
+            "grade": "011",
+            "student_group": "All Students",
+            "number_scored": 124,
+            "pct_advanced": 8.06,
+            "pct_proficient": 71.77,
+            "pct_basic": 16.94,
+            "pct_below_basic": 3.23,
+            "pct_proficient_and_above": None,
+            "growth": None,
+        },
+        {
+            "aun": "124150002",
+            "school_number": "7691",
+            "school_year": 2014,
+            "assessment": "keystone",
+            "subject": "e",
+            "grade": "total",
+            "student_group": "All Students",
+            "number_scored": 124,
+            "pct_advanced": 8.06,
+            "pct_proficient": 71.77,
+            "pct_basic": 16.94,
+            "pct_below_basic": 3.23,
+            "pct_proficient_and_above": None,
+            "growth": 81,
+        },
+        {
+            "aun": "103020407",
+            "school_number": "5273",
+            "school_year": 2014,
+            "assessment": "keystone",
+            "subject": "e",
+            "grade": "011",
+            "student_group": "All Students",
+            "number_scored": 7,
+            "pct_advanced": None,
+            "pct_proficient": None,
+            "pct_basic": None,
+            "pct_below_basic": None,
+            "pct_proficient_and_above": None,
+            "growth": None,
+        },
+    ]
+    tables = {"assessment_result_school": pd.DataFrame(rows)}
+    cells = [
+        {"school_year": 2014, "aun": "124150002", "school_number": "7691", "assessment": "keystone", "subject": "e", "grade": "011", "student_group": "All Students"},
+        {"school_year": 2014, "aun": "124150002", "school_number": "7691", "assessment": "keystone", "subject": "e", "grade": "total", "student_group": "All Students"},
+        {"school_year": 2014, "aun": "103020407", "school_number": "5273", "assessment": "keystone", "subject": "e", "grade": "011", "student_group": "All Students"},
+    ]
+    for cell in cells:
+        assert _assessment_school_cell(tables, index, cell) == []
+    tables["assessment_result_school"].loc[2, "pct_advanced"] = 0
+    assert _assessment_school_cell(tables, index, cells[2])
 
 
 def test_keystone_school_cell_round_trips_from_the_workbook(tmp_path: Path) -> None:
