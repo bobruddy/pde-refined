@@ -501,9 +501,10 @@ parser = "keystone_school"
 status = "stable"
 school_year = 2018
 
-# Spring 2021 also publishes "Difference in Number Scored From 2019" and
-# "Percent Reduction From 2019". Those are not proficiency cells. Leave the
-# file review until a column rule and a check exist.
+# Stays in review (issue #8): "Difference in Number Scored From 2019" and
+# "Percent Reduction From 2019" are published comparison columns, not
+# proficiency cells, and storing them needs new columns on
+# assessment_result_school.
 [[document]]
 id = "keystone-school-2020"
 source_id = "keystone"
@@ -684,9 +685,10 @@ parser = "pssa_school"
 status = "stable"
 school_year = 2018
 
-# Spring 2021 also publishes "Difference in Number Scored From 2019" and
-# "Percent Reduction From 2019". Those are not proficiency cells. Leave the
-# file review until a column rule and a check exist.
+# Stays in review (issue #8): "Difference in Number Scored From 2019" and
+# "Percent Reduction From 2019" are published comparison columns, not
+# proficiency cells, and storing them needs new columns on
+# assessment_result_school.
 [[document]]
 id = "pssa-school-2020"
 source_id = "pssa"
