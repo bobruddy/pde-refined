@@ -202,6 +202,12 @@ def test_status_page_hides_raw_bytes(tmp_path: Path, monkeypatch) -> None:
         monkeypatch.delenv("PDE_GIT_SHA", raising=False)
 
 
+def test_status_page_omits_the_workbook_note(tmp_path: Path) -> None:
+    page = render_status(status_report(tmp_path))
+    assert "not served here" not in page
+    assert "raw extracts" not in page
+
+
 def test_long_error_lists_are_truncated(tmp_path: Path) -> None:
     errors = [f"error {index} " + ("x" * 600) for index in range(45)]
     record_run("check", ok=False, errors=errors, data_dir=tmp_path)
