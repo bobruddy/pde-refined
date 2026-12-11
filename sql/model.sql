@@ -28,6 +28,12 @@ SELECT * FROM read_parquet('data/refined/afr_expenditure_school.parquet');
 CREATE OR REPLACE VIEW afr_revenue AS
 SELECT * FROM read_parquet('data/refined/afr_revenue.parquet');
 
+CREATE OR REPLACE VIEW afr_function_total AS
+SELECT * FROM read_parquet('data/refined/afr_function_total.parquet');
+
+CREATE OR REPLACE VIEW afr_object_total AS
+SELECT * FROM read_parquet('data/refined/afr_object_total.parquet');
+
 CREATE OR REPLACE VIEW gfb_revenue AS
 SELECT * FROM read_parquet('data/refined/gfb_revenue.parquet');
 

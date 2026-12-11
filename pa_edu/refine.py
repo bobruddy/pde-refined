@@ -26,6 +26,7 @@ from pa_edu.database import write_databases
 from pa_edu.extract import ensure_extract, ingest_discovered, is_workbook, use_extract
 from pa_edu.parse_act1 import parse_act1, parse_act1_base
 from pa_edu.parse_afr import parse_afr
+from pa_edu.parse_afr_reference import parse_afr_reference
 from pa_edu.parse_assessment import parse_keystone, parse_keystone_school, parse_pssa, parse_pssa_school
 from pa_edu.parse_chart import parse_chart
 from pa_edu.parse_charter_adm import parse_charter_adm
@@ -45,6 +46,7 @@ from pa_edu.storage import load_index, materialize
 PARSERS = {
     "gfb": parse_gfb,
     "afr": parse_afr,
+    "afr_reference": parse_afr_reference,
     "enrollment": parse_enrollment,
     "edna": parse_edna,
     "chart": parse_chart,
@@ -88,6 +90,12 @@ COLUMNS = {
         "aun", "school_year", "fund_code", "account_code", "program_code",
         "rollup_fund_code", "rollup1_account_code", "rollup2_account_code", "rollup3_account_code",
         "amount_1", "amount_2", "amount_3", "total_amount", "amount", "document_id",
+    ],
+    "afr_function_total": [
+        "aun", "school_year", "function_code", "parent_code", "amount", "document_id",
+    ],
+    "afr_object_total": [
+        "aun", "school_year", "object_code", "parent_code", "amount", "document_id",
     ],
     "gfb_revenue": [
         "aun", "school_year", "account_code", "amount", "fund_code", "document_id",
@@ -196,6 +204,8 @@ SORT = {
     "gfb_expenditure": ["school_year", "aun", "function_code", "object_code", "program_code"],
     "afr_expenditure": ["school_year", "aun", "fund_code", "function_code", "object_code", "program_code"],
     "afr_revenue": ["school_year", "aun", "fund_code", "account_code", "program_code"],
+    "afr_function_total": ["school_year", "aun", "function_code"],
+    "afr_object_total": ["school_year", "aun", "object_code"],
     "gfb_revenue": ["school_year", "aun", "account_code"],
     "afr_expenditure_school": [
         "school_year", "aun", "school_number", "fund_code", "function_code", "object_code", "program_code",

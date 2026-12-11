@@ -134,23 +134,23 @@ parser = "afr"
 status = "stable"
 school_year = 2024
 
-# Stays in review (issue #11): each year sheet is one row per LEA of function totals, with parent functions beside their children and no fund, object, or program, so the amounts cannot be stored on the afr_expenditure grain.
+# Function totals for each LEA, 2015-16 through 2024-25. The Total Expenditures column is not stored.
 [[document]]
 id = "afr-expdetail"
 source_id = "afr_reference"
 source_url = "https://www.pa.gov/content/dam/copapwp-pagov/en/education/documents/schools/grants-and-funding/school-finances/summary-of-afr-data/afr-data-detailed/finances%20afr%20expdetail%201516-2425.xlsx"
 page_url = "https://www.pa.gov/agencies/education/programs-and-services/schools/grants-and-funding/school-finances/financial-data/summary-of-annual-financial-report-data/afr-data-detailed"
-parser = "afr"
-status = "review"
+parser = "afr_reference"
+status = "stable"
 
-# Stays in review (issue #11): each year sheet is one row per LEA of object totals, with Object 200 beside Object 220 and Object 230 and no function or fund, so the amounts cannot be stored on the afr_expenditure grain.
+# Object totals for each LEA, 2014-15 through 2024-25. The Total column is not stored.
 [[document]]
 id = "afr-majorobject"
 source_id = "afr_reference"
 source_url = "https://www.pa.gov/content/dam/copapwp-pagov/en/education/documents/schools/grants-and-funding/school-finances/summary-of-afr-data/afr-data-detailed/finances%20afr%20majorobject%201516-2425.xlsx"
 page_url = "https://www.pa.gov/agencies/education/programs-and-services/schools/grants-and-funding/school-finances/financial-data/summary-of-annual-financial-report-data/afr-data-detailed"
-parser = "afr"
-status = "review"
+parser = "afr_reference"
+status = "stable"
 
 [[document]]
 id = "enrollment-2025"

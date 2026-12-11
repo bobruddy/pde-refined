@@ -23,6 +23,8 @@ FACT_TABLES = [
     "afr_expenditure",
     "afr_expenditure_school",
     "afr_revenue",
+    "afr_function_total",
+    "afr_object_total",
     "gfb_revenue",
     "enrollment",
     "enrollment_gender",
@@ -49,6 +51,8 @@ GRAIN = {
         "aun", "school_number", "school_year", "fund_code", "function_code", "object_code", "program_code",
     ],
     "afr_revenue": ["aun", "school_year", "fund_code", "account_code", "program_code"],
+    "afr_function_total": ["aun", "school_year", "function_code"],
+    "afr_object_total": ["aun", "school_year", "object_code"],
     "gfb_revenue": ["aun", "school_year", "account_code"],
     "enrollment": ["aun", "school_number", "school_year", "grade_code"],
     "enrollment_gender": ["aun", "school_number", "school_year", "gender", "grade_code"],
@@ -108,6 +112,7 @@ def run_checks(data_dir: Path | None = None) -> list[str]:
     errors.extend(_chart_descriptions(tables))
     errors.extend(_revenue_not_doubled(tables))
     errors.extend(_published_totals(tables, index, checks))
+    errors.extend(_afr_reference_reconciliation(tables))
     errors.extend(_school_rollup(tables, checks))
     errors.extend(_enrollment(tables, index))
     errors.extend(_assessment_school_lea(tables))
@@ -176,6 +181,10 @@ def _cells(tables: dict[str, pd.DataFrame], index: dict, checks: dict) -> list[s
         errors.extend(_afr_cell(tables, index, cell))
     for cell in checks.get("afr_revenue_cell", []):
         errors.extend(_afr_revenue_cell(tables, index, cell))
+    for cell in checks.get("afr_function_total_cell", []):
+        errors.extend(_afr_function_total_cell(tables, index, cell))
+    for cell in checks.get("afr_object_total_cell", []):
+        errors.extend(_afr_object_total_cell(tables, index, cell))
     for cell in checks.get("gfb_revenue_cell", []):
         errors.extend(_gfb_revenue_cell(tables, index, cell))
     for cell in checks.get("enrollment_cell", []):
@@ -1093,6 +1102,153 @@ def _object_totals(expense, reference, aun, year) -> list[str]:
         if not _money(found, source):
             errors.append(f"AFR object {code} for {aun} {year} is {found} and the object column is {source}")
     return errors
+
+
+def _afr_function_total_cell(tables, index, cell) -> list[str]:
+    return _reference_cell(
+        tables, index, cell, "afr-expdetail", "afr_function_total", "function_code", "function",
+    )
+
+
+def _afr_object_total_cell(tables, index, cell) -> list[str]:
+    return _reference_cell(
+        tables, index, cell, "afr-majorobject", "afr_object_total", "object_code", "object",
+    )
+
+
+def _reference_cell(tables, index, cell, catalog_id, table, code_name, kind) -> list[str]:
+    record = _by_catalog(index, catalog_id)
+    if record is None:
+        return [f"no {catalog_id} file"]
+    year = int(cell["school_year"])
+    path = Path(record["path"])
+    sheet = _year_sheet(path, year)
+    if sheet is None:
+        return [f"{catalog_id} has no sheet for {year}"]
+    frame = read_sheet(path, sheet)
+    frame.columns = [str(column).strip() for column in frame.columns]
+    column = _reference_column(frame.columns, str(cell[code_name]), kind)
+    if column is None:
+        return [f"{catalog_id} {year} has no {kind} {cell[code_name]}"]
+    row = frame.loc[as_code(frame["AUN"], 9) == cell["aun"]]
+    if row.empty:
+        return [f"{catalog_id} {year} has no {cell['aun']}"]
+    source = pd.to_numeric(row.iloc[0][column], errors="coerce")
+    fact = _match(
+        tables[table],
+        {"aun": cell["aun"], "school_year": year, code_name: str(cell[code_name])},
+    )
+    label = f"{table} {cell[code_name]} for {cell['aun']} {year}"
+    if pd.isna(source):
+        if fact.empty:
+            return []
+        return [f"{label} is blank in the workbook and {fact.iloc[0]['amount']} in parquet"]
+    if fact.empty:
+        return [f"{label} is {float(source)} in the workbook and missing from parquet"]
+    if len(fact) != 1:
+        return [f"{label} has {len(fact)} parquet rows"]
+    found = float(fact.iloc[0]["amount"])
+    if not _money(found, float(source)):
+        return [f"{label} is {found} in parquet and {float(source)} in the workbook"]
+    return []
+
+
+def _reference_column(columns, code: str, kind: str) -> str | None:
+    found = []
+    for column in columns:
+        if kind == "function" and _trailing_code(column) == code:
+            found.append(str(column))
+        if kind == "object":
+            match = re.search(r"Object\s+(\d{3})", str(column))
+            if match is not None and match.group(1) == code:
+                found.append(str(column))
+    if len(found) != 1:
+        return None
+    return found[0]
+
+
+def _afr_reference_reconciliation(tables) -> list[str]:
+    """Fund 10 sums for 2022-2024 equal the reference cell when both have the code.
+
+    A function matches ``function_code``. An object ending in ``00`` matches the
+    major-object sum (``Object 100`` is the 100 series). ``220`` and ``230``
+    match that object code. A code that is only on one side is not an error.
+    """
+    expense = tables["afr_expenditure"]
+    errors = []
+    errors.extend(_reconcile_exact(
+        tables["afr_function_total"], expense, "function_code", "afr_function_total",
+    ))
+    objects = tables["afr_object_total"]
+    if not objects.empty:
+        objects = objects.loc[objects["object_code"].notna()].copy()
+        objects["object_code"] = objects["object_code"].astype(str)
+        major = objects["object_code"].str.endswith("00")
+        errors.extend(_reconcile_exact(
+            objects.loc[~major], expense, "object_code", "afr_object_total",
+        ))
+        errors.extend(_reconcile_major(objects.loc[major], expense))
+    return errors
+
+
+def _reconcile_exact(reference, expense, code_name, table) -> list[str]:
+    ref = _reference_years(reference, code_name)
+    if ref.empty:
+        return []
+    sums = _fund10_group(expense, code_name, major=False)
+    return _reconcile_join(ref, sums, code_name, table)
+
+
+def _reconcile_major(reference, expense) -> list[str]:
+    ref = _reference_years(reference, "object_code")
+    if ref.empty:
+        return []
+    sums = _fund10_group(expense, "object_code", major=True)
+    return _reconcile_join(ref, sums, "object_code", "afr_object_total")
+
+
+def _reference_years(frame: pd.DataFrame, code_name: str) -> pd.DataFrame:
+    if frame.empty or code_name not in frame.columns:
+        return pd.DataFrame(columns=["aun", "school_year", code_name, "amount"])
+    ref = frame.loc[frame["school_year"].isin([2022, 2023, 2024])].copy()
+    if ref.empty:
+        return ref
+    ref["aun"] = ref["aun"].astype(str)
+    ref["school_year"] = ref["school_year"].astype(int)
+    ref[code_name] = ref[code_name].astype(str)
+    return ref
+
+
+def _fund10_group(expense: pd.DataFrame, code_name: str, major: bool) -> pd.DataFrame:
+    columns = ["aun", "school_year", code_name, "total_amount"]
+    if expense.empty:
+        return pd.DataFrame(columns=columns)
+    exp = expense.loc[expense["fund_code"].astype(str) == "10"].copy()
+    exp = exp.loc[exp["school_year"].isin([2022, 2023, 2024])]
+    if exp.empty:
+        return pd.DataFrame(columns=columns)
+    exp["aun"] = exp["aun"].astype(str)
+    exp["school_year"] = exp["school_year"].astype(int)
+    if major:
+        exp[code_name] = exp["object_code"].map(_major_object)
+    else:
+        exp[code_name] = exp[code_name].astype(str)
+    grouped = exp.groupby(["aun", "school_year", code_name], dropna=False)["total_amount"].sum()
+    return grouped.reset_index()
+
+
+def _reconcile_join(reference, sums, code_name, table) -> list[str]:
+    if reference.empty or sums.empty:
+        return []
+    merged = reference.merge(sums, on=["aun", "school_year", code_name], how="inner")
+    if merged.empty:
+        return []
+    gap = (merged["amount"].round(2) - merged["total_amount"].round(2)).abs()
+    bad = merged.loc[gap > MONEY]
+    if bad.empty:
+        return []
+    sample = bad.head(3).loc[:, ["aun", "school_year", code_name, "amount", "total_amount"]]
+    return [f"{len(bad)} {table} rows differ from fund 10, e.g. {sample.to_dict('records')}"]
 
 
 def _school_rollup(tables, checks) -> list[str]:
