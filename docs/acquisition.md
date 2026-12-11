@@ -32,6 +32,8 @@ data/raw/<source_id>/<sha256>/<filename>
 
 The hash is the SHA-256 of the bytes. The same URL with new bytes is a new directory. The previous hash stays. `document_id` is `<catalog id>-<first 12 hex of the sha256>`.
 
+The data service streams those retained files for one table at `/sources/<table>.zip`. Membership is the table's own documents in this index (`professional_assignment` and `professional_staff` use the `personnel` documents for the years in the table). Nothing else under `data/raw` is served.
+
 ## Sheet extract
 
 A workbook (`.xls`, `.xlsx`, `.xlsm`) is written to `data/extract/<document_id>/`, one parquet file per sheet, plus `meta.json`. `refine` and `personnel` read that extract. When the stored hash and the extract code still match, the extract is kept and Excel is not opened.

@@ -24,7 +24,8 @@ pa_edu/parse_*.py        one parser family per source shape
 pa_edu/refine.py         download → extract stable workbooks → refined parquet
 pa_edu/personnel.py      professional assignment and staff tables
 pa_edu/check.py          offline identity, grain, and cell checks against the workbooks
-pa_edu/serve.py          refined Parquet over HTTP, and /status for the data service
+pa_edu/serve.py          refined Parquet over HTTP, /sources/<table>.zip, and /status
+pa_edu/sources.py        workbooks for one table, from the table and the raw index
 sql/model.sql            DuckDB views over local parquet
 sql/portal.sql           convenience views (school district, fund 10, labeled lines)
 ```
@@ -47,7 +48,7 @@ Always use `.venv/bin/python`.
 | `python -m pa_edu.discover` | Print uncataloged links on watched PDE pages |
 | `pytest tests/` | Tiny fixture workbooks for the parsers and the data service |
 
-`check`, `refine`, and `personnel` write a run record under `data/status/runs.json`. The data service reads it at `/` and `/status.json`. That page does not serve workbooks.
+`check`, `refine`, and `personnel` write a run record under `data/status/runs.json`. The data service reads it at `/` and `/status.json`. `/sources/<table>.zip` streams the original workbooks for that table. Nothing else under `data/raw` is served.
 
 ## Schema and DuckDB
 

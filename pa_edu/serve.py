@@ -1,8 +1,12 @@
-"""Serve refined Parquet, a table browser, and a status page. Workbooks stay off this port.
+"""Serve refined Parquet, a table browser, source workbooks, and a status page.
 
 DuckDB ``httpfs`` reads ``/refined/<table>.parquet``. Range requests are
 supported so a query can fetch the row groups it needs. Files are replaced
 by rename, and names that are not a finished table are not served.
+
+``/sources/<table>.zip`` streams the original workbooks that produced that
+table. Membership is computed from the table and the raw index. Nothing else
+under ``data/raw`` is served: ``/raw/...`` and ``/extract/...`` are 404.
 
 ``/pde.duckdb`` is the downloadable DuckDB file: views over this service's
 parquet, written by ``refine`` when ``PDE_PARQUET_URL`` is set. It is 404
@@ -29,6 +33,7 @@ import requests
 from pa_edu.browse import render_browse
 from pa_edu.common import DATA_DIR
 from pa_edu.database import DATABASE_NAME, download_path
+from pa_edu.sources import ZIP_PATH, documents_for, stream_zip
 from pa_edu.status import render_status, status_report
 
 TABLE_NAME = re.compile(r"[A-Za-z0-9_]+\.parquet")
@@ -66,6 +71,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/browse/"):
             name = path.removeprefix("/browse/")
             self._table(name, urllib.parse.parse_qs(parsed.query), send_body)
+            return
+        if path.startswith("/sources/"):
+            self._sources(path, send_body)
             return
         name = path.removeprefix("/refined/")
         if name == path or not TABLE_NAME.fullmatch(name):
@@ -111,6 +119,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = render_browse(file, query).encode()
         self._send_bytes(body, "text/html; charset=utf-8", send_body)
+
+    def _sources(self, path: str, send_body: bool) -> None:
+        match = ZIP_PATH.fullmatch(path)
+        if match is None:
+            self.send_error(404)
+            return
+        table = match.group(1)
+        root = self.root.resolve()
+        file = (self.root / f"{table}.parquet").resolve()
+        if file.parent != root or not file.is_file():
+            self.send_error(404)
+            return
+        documents = documents_for(file, self.root.parent)
+        if not documents:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", f'attachment; filename="{table}-sources.zip"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if send_body:
+            stream_zip(self.wfile, documents)
 
     def _list(self, send_body: bool) -> None:
         if self.root.is_dir():

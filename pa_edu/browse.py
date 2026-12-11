@@ -1,9 +1,11 @@
 """Paginated HTML view of one refined Parquet file.
 
 The data service links each table name here. The Parquet download stays at
-``/refined/<table>.parquet``. A page is a DuckDB query with a limit, so the
-browser does not load the whole file. Each column has a sort control and a
-filter control. Filters on different columns are combined with AND.
+``/refined/<table>.parquet``. The source-workbook list and
+``/sources/<table>.zip`` use the same membership. A page is a DuckDB query
+with a limit, so the browser does not load the whole file. Each column has a
+sort control and a filter control. Filters on different columns are combined
+with AND.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 import duckdb
 import pyarrow.parquet as pq
 
+from pa_edu.sources import TABLE_STEM, documents_for
 from pa_edu.status import redact
 
 PAGE_SIZES = (50, 100, 150, 200, 250)
@@ -61,7 +64,8 @@ def render_browse(path: Path, query: dict[str, list[str]] | None = None) -> str:
         page = _read(path, request)
     except Exception as exc:
         return _error_page(path, exc)
-    return _html(path.name, page)
+    documents = documents_for(path, path.parent.parent)
+    return _html(path.name, page, documents)
 
 
 def _request(query: dict[str, list[str]]) -> _Request:
@@ -152,11 +156,12 @@ def _read(path: Path, request: _Request) -> _Page:
         connection.close()
 
 
-def _html(file_name: str, page: _Page) -> str:
+def _html(file_name: str, page: _Page, documents: list[dict]) -> str:
     title = html.escape(file_name)
     body = [
         f"<h1>{title}</h1>",
         _links(file_name),
+        _source_workbooks(file_name, documents),
         _size_form(file_name, page),
         _summary(page),
         _table(file_name, page),
@@ -193,6 +198,51 @@ def _document(file_name: str, body: str) -> str:
         "</html>",
         "",
     ])
+
+
+def _source_workbooks(file_name: str, documents: list[dict]) -> str:
+    if not documents:
+        return (
+            "<h2>Source workbooks</h2>"
+            "<p>Derived from other tables; no single source workbook.</p>"
+        )
+    rows = "".join(_source_row(doc) for doc in documents)
+    stem = file_name.removesuffix(".parquet")
+    download = ""
+    if file_name.endswith(".parquet") and TABLE_STEM.fullmatch(stem):
+        href = html.escape(f"/sources/{stem}.zip", quote=True)
+        download = f'<p><a href="{href}">Download all workbooks (zip)</a></p>'
+    return (
+        "<h2>Source workbooks</h2>"
+        '<div class="wrap"><table><thead><tr>'
+        "<th>Catalog id</th><th>School year</th><th>File</th>"
+        "<th class=\"num\">Size</th><th>sha256</th>"
+        "<th>PDE file</th><th>PDE page</th>"
+        f"</tr></thead>{rows}</table></div>"
+        f"{download}"
+    )
+
+
+def _source_row(doc: dict) -> str:
+    year = "" if doc.get("school_year") is None else str(doc["school_year"])
+    size = "" if doc.get("size") is None else str(doc["size"])
+    return (
+        "<tr>"
+        f"<td>{html.escape(str(doc.get('catalog_id') or ''))}</td>"
+        f"<td>{html.escape(year)}</td>"
+        f"<td>{html.escape(str(doc.get('filename') or ''))}</td>"
+        f"<td class=\"num\">{html.escape(size)}</td>"
+        f"<td>{html.escape(str(doc.get('sha256') or ''))}</td>"
+        f"<td>{_external_link(str(doc.get('source_url') or ''))}</td>"
+        f"<td>{_external_link(str(doc.get('page_url') or ''))}</td>"
+        "</tr>"
+    )
+
+
+def _external_link(url: str) -> str:
+    href = html.escape(url, quote=True)
+    text = html.escape(url)
+    return f'<a href="{href}" rel="noopener noreferrer">{text}</a>'
 
 
 def _links(file_name: str) -> str:
@@ -502,6 +552,7 @@ _CSS = """
 body { font: 15px/1.45 system-ui, sans-serif; margin: 1.25rem; color: #1c1917;
        background: #fafaf9; }
 h1 { font-size: 1.4rem; margin: 0.2rem 0; }
+h2 { font-size: 1.05rem; margin: 1.2rem 0 0.35rem; }
 .meta { color: #57534e; }
 .tools, .pager { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
 .pager { align-items: center; }

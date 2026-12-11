@@ -1,15 +1,22 @@
-"""The data service serves refined Parquet and a status page, not workbooks."""
+"""The data service serves refined Parquet, source-workbook zips, and a status page."""
 
+import hashlib
+import io
 import json
 import os
 import threading
+import zipfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pandas as pd
 
+from pa_edu.catalog import CatalogEntry
 from pa_edu.serve import Handler, resolve_refined
+from pa_edu.sources import CHUNK, documents_for
+from pa_edu.storage import load_index, save_index, store_bytes
 
 
 def _server(directory: Path) -> tuple[ThreadingHTTPServer, int]:
@@ -82,3 +89,343 @@ def test_data_image_does_not_copy_the_data_directory() -> None:
     assert "data/raw" not in data_image
     assert "ARG PDE_GIT_SHA" in data_image
     assert os.environ.get("PDE_REFINED_URL", "") == ""
+
+
+def _workbook(text: str) -> bytes:
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    book = Workbook()
+    sheet = book.active
+    sheet["A1"] = "AUN"
+    sheet["A2"] = "101260303"
+    sheet["B1"] = "note"
+    sheet["B2"] = text
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _large_workbook(minimum: int) -> bytes:
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    book = Workbook()
+    sheet = book.active
+    sheet["A1"] = "AUN"
+    # Random cells compress poorly, so the file on disk is past the zip chunk.
+    for index in range(400):
+        sheet.cell(index + 2, 1, f"{index:09d}")
+        sheet.cell(index + 2, 2, os.urandom(48).hex())
+    buffer = BytesIO()
+    book.save(buffer)
+    blob = buffer.getvalue()
+    if len(blob) <= minimum:
+        raise AssertionError(f"workbook is {len(blob)} bytes, need more than {minimum}")
+    return blob
+
+
+def _data(tmp_path: Path) -> tuple[Path, Path]:
+    refined = tmp_path / "refined"
+    refined.mkdir()
+    return tmp_path, refined
+
+
+def _retain(
+    data: Path,
+    *,
+    catalog_id: str,
+    source_id: str,
+    filename: str,
+    content: bytes,
+    school_year: int | None,
+    source_url: str,
+    page_url: str,
+) -> dict:
+    entry = CatalogEntry(
+        id=catalog_id,
+        source_id=source_id,
+        source_url=source_url,
+        page_url=page_url,
+        parser="personnel" if source_id == "personnel" else "gfb",
+        status="stable",
+        school_year=school_year,
+        filename=filename,
+    )
+    return store_bytes(entry, content, data, load_index(data), filename)
+
+
+def _open_zip(port: int, table: str, query: str = "") -> tuple[object, zipfile.ZipFile]:
+    response = urlopen(f"http://127.0.0.1:{port}/sources/{table}.zip{query}")
+    body = response.read()
+    return response, zipfile.ZipFile(io.BytesIO(body))
+
+
+def _assert_404(url: str, sentinel: bytes) -> None:
+    try:
+        urlopen(url)
+    except HTTPError as error:
+        assert error.code == 404
+        assert sentinel not in error.read()
+    else:
+        raise AssertionError(f"{url} was served")
+
+
+def test_source_zip_matches_distinct_document_ids(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    cited_early = _retain(
+        data,
+        catalog_id="gfb-2023",
+        source_id="gfb",
+        filename="Report.xlsx",
+        content=_workbook("budget 2023"),
+        school_year=2023,
+        source_url="https://www.pa.gov/files/Report.xlsx?q=<script>&x=1",
+        page_url="https://www.pa.gov/agencies/education?y=2",
+    )
+    cited_late = _retain(
+        data,
+        catalog_id="gfb-2024",
+        source_id="gfb",
+        filename="Report.xlsx",
+        content=_workbook("budget 2024"),
+        school_year=2024,
+        source_url="https://www.pa.gov/files/Report-2024.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    uncited = _retain(
+        data,
+        catalog_id="gfb-2022",
+        source_id="gfb",
+        filename="Report.xlsx",
+        content=_workbook("budget 2022"),
+        school_year=2022,
+        source_url="https://www.pa.gov/files/Report-2022.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    frame = pd.DataFrame({
+        "aun": ["101260303", "101260303", "101000000"],
+        "document_id": [
+            cited_early["document_id"],
+            cited_early["document_id"],
+            cited_late["document_id"],
+        ],
+    })
+    frame.to_parquet(refined / "gfb_expenditure.parquet", index=False)
+    server, port = _server(refined)
+    try:
+        response, archive = _open_zip(port, "gfb_expenditure", "?path=../raw/index.json")
+        assert response.status == 200
+        assert response.headers["Content-Disposition"] == 'attachment; filename="gfb_expenditure-sources.zip"'
+        names = set(archive.namelist())
+        assert names == {"gfb-2023--Report.xlsx", "gfb-2024--Report.xlsx"}
+        assert Path(uncited["path"]).is_file()
+        for record, entry in (
+            (cited_early, "gfb-2023--Report.xlsx"),
+            (cited_late, "gfb-2024--Report.xlsx"),
+        ):
+            payload = archive.read(entry)
+            assert payload == Path(record["path"]).read_bytes()
+            assert hashlib.sha256(payload).hexdigest() == record["sha256"]
+            assert archive.getinfo(entry).compress_type == zipfile.ZIP_STORED
+        head = urlopen(Request(f"http://127.0.0.1:{port}/sources/gfb_expenditure.zip", method="HEAD"))
+        assert head.status == 200
+        assert head.headers["Content-Disposition"] == 'attachment; filename="gfb_expenditure-sources.zip"'
+        assert head.read() == b""
+        documents = documents_for(refined / "gfb_expenditure.parquet", data)
+        assert [doc["document_id"] for doc in documents] == [
+            cited_early["document_id"],
+            cited_late["document_id"],
+        ]
+    finally:
+        server.shutdown()
+
+
+def test_personnel_and_document_zips_follow_their_rules(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    _retain(
+        data, catalog_id="personnel-2022", source_id="personnel", filename="Staff.xlsx",
+        content=_workbook("staff 2022"), school_year=2022,
+        source_url="https://www.pa.gov/files/staff-2022.xlsx",
+        page_url="https://www.pa.gov/agencies/education/staff",
+    )
+    staff_2023 = _retain(
+        data, catalog_id="personnel-2023", source_id="personnel", filename="Staff.xlsx",
+        content=_workbook("staff 2023"), school_year=2023,
+        source_url="https://www.pa.gov/files/staff-2023.xlsx",
+        page_url="https://www.pa.gov/agencies/education/staff",
+    )
+    staff_2024 = _retain(
+        data, catalog_id="personnel-2024", source_id="personnel", filename="Staff.xlsx",
+        content=_workbook("staff 2024"), school_year=2024,
+        source_url="https://www.pa.gov/files/staff-2024.xlsx",
+        page_url="https://www.pa.gov/agencies/education/staff",
+    )
+    budget = _retain(
+        data, catalog_id="gfb-2024", source_id="gfb", filename="Budget.xlsx",
+        content=_workbook("budget"), school_year=2024,
+        source_url="https://www.pa.gov/files/Budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    years = pd.DataFrame({"school_year": [2024, 2023, 2024], "source_file": ["Staff.xlsx"] * 3})
+    years.to_parquet(refined / "professional_assignment.parquet", index=False)
+    years.to_parquet(refined / "professional_staff.parquet", index=False)
+    listed = [staff_2024["document_id"], budget["document_id"]]
+    pd.DataFrame({
+        "document_id": [*listed, "personnel-2022-not-in-index"],
+        "catalog_id": ["personnel-2024", "gfb-2024", "missing"],
+    }).to_parquet(refined / "document.parquet", index=False)
+    server, port = _server(refined)
+    try:
+        for table in ("professional_assignment", "professional_staff"):
+            _response, archive = _open_zip(port, table)
+            assert set(archive.namelist()) == {
+                "personnel-2023--Staff.xlsx",
+                "personnel-2024--Staff.xlsx",
+            }
+            assert hashlib.sha256(archive.read("personnel-2023--Staff.xlsx")).hexdigest() == staff_2023["sha256"]
+            assert hashlib.sha256(archive.read("personnel-2024--Staff.xlsx")).hexdigest() == staff_2024["sha256"]
+        _response, archive = _open_zip(port, "document")
+        assert set(archive.namelist()) == {
+            "gfb-2024--Budget.xlsx",
+            "personnel-2024--Staff.xlsx",
+        }
+        assert hashlib.sha256(archive.read("gfb-2024--Budget.xlsx")).hexdigest() == budget["sha256"]
+    finally:
+        server.shutdown()
+
+
+def test_derived_tables_and_all_null_document_ids_are_404(tmp_path: Path) -> None:
+    _data_dir, refined = _data(tmp_path)
+    tables = {
+        "school": {"aun": ["101260303"], "school_number": ["9999"], "school_name": ["Alpha"]},
+        "grade": {"grade_code": ["001"], "label": ["Grade 1"], "band": ["elementary"], "session": ["full"]},
+        "account": {"function_code": ["1000"], "object_code": ["100"], "function_name": ["Instruction"]},
+        "revenue_account": {"account_code": ["6111"], "name": ["Current real estate"]},
+        "chart_description": {"kind": ["function"], "code": ["1000"], "name": ["Instruction"], "description": ["text"]},
+    }
+    for name, columns in tables.items():
+        pd.DataFrame(columns).to_parquet(refined / f"{name}.parquet", index=False)
+    pd.DataFrame({"aun": ["101260303"], "document_id": [None]}).to_parquet(
+        refined / "lea.parquet", index=False
+    )
+    server, port = _server(refined)
+    try:
+        for name in (*tables, "lea"):
+            _assert_404(f"http://127.0.0.1:{port}/sources/{name}.zip", b"PK")
+    finally:
+        server.shutdown()
+
+
+def test_a_missing_retained_file_is_listed_in_the_zip(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    present = _retain(
+        data, catalog_id="gfb-2024", source_id="gfb", filename="Budget.xlsx",
+        content=_workbook("kept"), school_year=2024,
+        source_url="https://www.pa.gov/files/Budget.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    missing = _retain(
+        data, catalog_id="gfb-2023", source_id="gfb", filename="Old.xlsx",
+        content=_workbook("gone"), school_year=2023,
+        source_url="https://www.pa.gov/files/Old.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    outside = tmp_path / "secret.bin"
+    outside.write_bytes(b"SECRET-BYTES-NOT-IN-ZIP")
+    escaped = _retain(
+        data, catalog_id="gfb-2021", source_id="gfb", filename="Escape.xlsx",
+        content=_workbook("escape"), school_year=2021,
+        source_url="https://www.pa.gov/files/Escape.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    index = load_index(data)
+    index["documents"][escaped["document_id"]]["path"] = str(outside)
+    save_index(data, index)
+    Path(missing["path"]).unlink()
+    pd.DataFrame({
+        "document_id": [present["document_id"], missing["document_id"], escaped["document_id"]],
+    }).to_parquet(refined / "gfb_expenditure.parquet", index=False)
+    server, port = _server(refined)
+    try:
+        response, archive = _open_zip(port, "gfb_expenditure")
+        assert response.status == 200
+        assert set(archive.namelist()) == {"gfb-2024--Budget.xlsx", "MISSING.txt"}
+        assert hashlib.sha256(archive.read("gfb-2024--Budget.xlsx")).hexdigest() == present["sha256"]
+        note = archive.read("MISSING.txt").decode()
+        assert "gfb-2023--Old.xlsx" in note
+        assert missing["sha256"] in note
+        assert "gfb-2021--Escape.xlsx" in note
+        assert escaped["sha256"] in note
+        raw = b"".join(archive.read(name) for name in archive.namelist())
+        assert b"SECRET-BYTES-NOT-IN-ZIP" not in raw
+        assert _workbook("gone") not in raw
+    finally:
+        server.shutdown()
+
+
+def test_source_paths_cannot_escape_the_table_name(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    sentinel = b"WORKBOOK-SENTINEL"
+    (data / "raw").mkdir()
+    (data / "raw" / "index.json").write_bytes(sentinel)
+    (data / "raw.zip").write_bytes(sentinel)
+    extract = data / "extract"
+    extract.mkdir()
+    (extract / "sheet.parquet").write_bytes(sentinel)
+    download = data / "download"
+    download.mkdir()
+    (download / "pde.duckdb").write_bytes(sentinel)
+    (data / "status").mkdir()
+    (data / "status" / "runs.json").write_bytes(sentinel)
+    pd.DataFrame({"aun": ["101260303"]}).to_parquet(refined / "lea.parquet", index=False)
+    server, port = _server(refined)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for path in (
+            "/sources/../raw/index.json",
+            "/sources/%2e%2e%2fraw.zip",
+            "/sources/%2E%2E%2Fraw.zip",
+            "/sources/..%2fraw.zip",
+            "/sources/%2e%2e/%2e%2e/raw/index.json",
+            "/sources/lea.parquet.zip",
+            "/sources/a/b.zip",
+            "/sources/not_a_table.zip",
+            "/raw/index.json",
+            "/raw/../raw/index.json",
+            "/extract/sheet.parquet",
+            "/status/runs.json",
+            "/download/pde.duckdb",
+        ):
+            _assert_404(f"{base}{path}", sentinel)
+    finally:
+        server.shutdown()
+
+
+def test_source_zip_is_chunked_rather_than_buffered(tmp_path: Path) -> None:
+    data, refined = _data(tmp_path)
+    content = _large_workbook(CHUNK)
+    record = _retain(
+        data, catalog_id="enrollment-2024", source_id="enrollment", filename="Enrollment.xlsx",
+        content=content, school_year=2024,
+        source_url="https://www.pa.gov/files/Enrollment.xlsx",
+        page_url="https://www.pa.gov/agencies/education",
+    )
+    assert Path(record["path"]).stat().st_size > CHUNK
+    pd.DataFrame({"document_id": [record["document_id"]]}).to_parquet(
+        refined / "enrollment.parquet", index=False
+    )
+    server, port = _server(refined)
+    try:
+        response = urlopen(f"http://127.0.0.1:{port}/sources/enrollment.zip")
+        assert response.status == 200
+        assert response.headers["Content-Disposition"] == 'attachment; filename="enrollment-sources.zip"'
+        # The archive is written as it is read. A buffered zip would know its length.
+        assert response.headers.get("Content-Length") is None or response.headers.get("Transfer-Encoding") == "chunked"
+        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+        assert archive.namelist() == ["enrollment-2024--Enrollment.xlsx"]
+        assert hashlib.sha256(archive.read("enrollment-2024--Enrollment.xlsx")).hexdigest() == record["sha256"]
+    finally:
+        server.shutdown()
