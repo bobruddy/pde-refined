@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pa_edu.codes import as_code, as_text, find_sheet, read_headed, sheet_names
+from pa_edu.codes import as_code, as_text, find_sheet, read_headed, require_columns, sheet_names
 
 SHEET_BY_YEAR = {
     2010: ("School", 4),
@@ -34,6 +34,14 @@ GRADE_LABELS = {
 }
 for _grade in range(1, 13):
     GRADE_LABELS[f"{_grade:03d}"] = f"Grade {_grade}"
+
+# 2011–2013 spell the sheet with a comma. From 2014 the comma is gone.
+GENDER_SHEETS = ("LEA, School and Gender", "LEA, School, and Gender")
+# 2007–2010 publish no gender sheet.
+GENDER_FROM_YEAR = 2011
+GENDER_ID = ("AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name")
+# 2012 prints the row total in a column named Student ID. It is not a grade.
+GENDER_TOTALS = {"total", "student id"}
 
 
 def grade_table() -> pd.DataFrame:
@@ -67,7 +75,7 @@ def parse_enrollment(path: Path, document: dict) -> dict[str, pd.DataFrame]:
         document_id,
         school=True,
     )
-    gender = _optional(path, "LEA, School and Gender", skiprows, year, document_id, "gender")
+    gender = _gender(path, skiprows, year, document_id)
     race = _optional(path, "LEA and Race", skiprows, year, document_id, "race")
     return {
         "enrollment": headcount,
@@ -82,6 +90,44 @@ def _sheet_spec(year: int) -> tuple[str, int]:
     if year not in SHEET_BY_YEAR:
         raise ValueError(f"no enrollment sheet rule for {year}")
     return SHEET_BY_YEAR[year]
+
+
+def _gender_sheet(path: Path) -> str | None:
+    names = {name.casefold(): name for name in sheet_names(path)}
+    for preferred in GENDER_SHEETS:
+        found = names.get(preferred.casefold())
+        if found is not None:
+            return found
+    return None
+
+
+def _gender(path: Path, skiprows: int, year: int, document_id: str) -> pd.DataFrame:
+    sheet = _gender_sheet(path)
+    if sheet is None:
+        if year >= GENDER_FROM_YEAR:
+            expected = " or ".join(repr(name) for name in GENDER_SHEETS)
+            raise ValueError(f"{path.name} has no gender sheet {expected}")
+        return pd.DataFrame()
+    frame = _prepare(read_headed(path, sheet, skiprows))
+    _require_gender_headers(frame, path, sheet)
+    return _melt_grades(frame, year, document_id, school=True, kind="gender")
+
+
+def _require_gender_headers(frame: pd.DataFrame, path: Path, sheet: str) -> None:
+    require_columns(frame, list(GENDER_ID), path, sheet)
+    labels = [str(column).strip() for column in frame.columns]
+    gender_columns = [label for label in labels if "gender" in label.casefold()]
+    if len(gender_columns) != 1:
+        raise ValueError(f"{path.name} sheet {sheet} gender columns are {gender_columns}")
+    if not any(label.casefold() in GRADE_LABELS for label in labels):
+        raise ValueError(f"{path.name} sheet {sheet} missing grade columns")
+    allowed = {name.casefold() for name in GENDER_ID}
+    allowed.add(gender_columns[0].casefold())
+    allowed.update(GRADE_LABELS)
+    allowed.update(GENDER_TOTALS)
+    unknown = [label for label in labels if label.casefold() not in allowed]
+    if unknown:
+        raise ValueError(f"{path.name} sheet {sheet} has unknown columns {unknown}")
 
 
 def _optional(

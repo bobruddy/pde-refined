@@ -14,7 +14,7 @@ from pa_edu.parse_act1 import YEAR_COLUMN
 from pa_edu.common import DATA_DIR, ROOT
 from pa_edu.status import public_error, record_run
 from pa_edu.parse_assessment import _subject, read_keystone_2014_school
-from pa_edu.parse_enrollment import _grade_label
+from pa_edu.parse_enrollment import _gender_sheet, _grade_label, _school_number
 from pa_edu.storage import load_index
 
 FACT_TABLES = [
@@ -178,6 +178,8 @@ def _cells(tables: dict[str, pd.DataFrame], index: dict, checks: dict) -> list[s
         errors.extend(_gfb_revenue_cell(tables, index, cell))
     for cell in checks.get("enrollment_cell", []):
         errors.extend(_enrollment_cell(tables, index, cell))
+    for cell in checks.get("enrollment_gender_cell", []):
+        errors.extend(_enrollment_gender_cell(tables, index, cell))
     for cell in checks.get("assessment_cell", []):
         errors.extend(_assessment_cell(tables, index, cell))
     for cell in checks.get("assessment_school_cell", []):
@@ -971,6 +973,54 @@ def _enrollment_cell(tables, index, cell) -> list[str]:
     found = None if fact.empty else int(fact.iloc[0]["enrollment"])
     if found != source:
         return [f"enrollment grade {grade} for {cell['aun']} school {cell['school_number']} is {found} in parquet and {source} in the workbook"]
+    return []
+
+
+def _enrollment_gender_cell(tables, index, cell) -> list[str]:
+    record = _record(index, "enrollment", int(cell["school_year"]))
+    if record is None:
+        return [f"no enrollment file for {cell['school_year']}"]
+    from pa_edu.parse_enrollment import _sheet_spec
+
+    path = Path(record["path"])
+    sheet = _gender_sheet(path)
+    if sheet is None:
+        return [f"{path.name} has no gender sheet for {cell['school_year']}"]
+    _, skiprows = _sheet_spec(int(cell["school_year"]))
+    frame = read_headed(path, sheet, skiprows)
+    frame = frame.rename(columns={column: _grade_label(column) for column in frame.columns})
+    frame["aun"] = as_code(frame["AUN"], 9)
+    frame["school_number"] = _school_number(frame["School Number"])
+    gender_column = next(column for column in frame.columns if "gender" in str(column).casefold())
+    frame["gender"] = frame[gender_column].map(as_text)
+    grade = cell["grade_code"]
+    row = frame.loc[
+        (frame["aun"] == cell["aun"])
+        & (frame["school_number"] == cell["school_number"])
+        & (frame["gender"] == cell["gender"])
+    ]
+    if row.empty or grade not in row.columns:
+        return [
+            f"enrollment gender {cell['gender']} grade {grade} for {cell['aun']} "
+            f"school {cell['school_number']} is not on {record['catalog_id']}"
+        ]
+    source = int(pd.to_numeric(row.iloc[0][grade], errors="coerce"))
+    fact = _match(
+        tables["enrollment_gender"],
+        {
+            "aun": cell["aun"],
+            "school_number": cell["school_number"],
+            "school_year": int(cell["school_year"]),
+            "gender": cell["gender"],
+            "grade_code": grade,
+        },
+    )
+    found = None if fact.empty else int(fact.iloc[0]["enrollment"])
+    if found != source:
+        return [
+            f"enrollment gender {cell['gender']} grade {grade} for {cell['aun']} "
+            f"school {cell['school_number']} is {found} in parquet and {source} in the workbook"
+        ]
     return []
 
 
