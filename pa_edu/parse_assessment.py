@@ -12,6 +12,7 @@ the 2015 PSSA PVAAS column, not a proficiency, and it is not added into the
 LEA view. The 2014 Keystone school file has no AUN. Its header row starts
 with `Schl`, the subject is the published letter, and suppression is the
 text `IS`. `refine` fills `aun` from the unique `school_number` on `school`.
+The 2020 school files publish two comparison columns, which are not stored.
 """
 
 from __future__ import annotations
@@ -81,6 +82,11 @@ SCHOOL_COLUMN = {
     "percent advanced/proficient": "pct_proficient_and_above",
     "growth**": "growth",
 }
+# Published on the 2020 school files only. Issue #26: not stored.
+SCHOOL_IGNORED_2020 = (
+    "Difference in Number Scored From 2019",
+    "Percent Reduction From 2019",
+)
 SCHOOL_REQUIRED = {
     "aun",
     "school_number",
@@ -271,7 +277,7 @@ def _parse_school(path: Path, document: dict, assessment: str) -> pd.DataFrame:
     document_id = document["document_id"]
     frame = read_headed(path, sheet, 0)
     frame = _drop_blank_headers(path, frame)
-    frame = _rename_school(path, frame)
+    frame = _rename_school(path, frame, school_year)
     missing = SCHOOL_REQUIRED - set(frame.columns)
     if missing:
         raise ValueError(f"{path.name} missing columns {sorted(missing)}")
@@ -448,18 +454,28 @@ def _drop_blank_headers(path: Path, frame: pd.DataFrame) -> pd.DataFrame:
     return frame.loc[:, keep]
 
 
-def _rename_school(path: Path, frame: pd.DataFrame) -> pd.DataFrame:
+def _rename_school(path: Path, frame: pd.DataFrame, school_year: int) -> pd.DataFrame:
+    ignored = (
+        {_header_key(name) for name in SCHOOL_IGNORED_2020}
+        if school_year == 2020
+        else set()
+    )
     mapping = {}
     unknown = []
+    kept = []
     for column in frame.columns:
-        target = SCHOOL_COLUMN.get(_header_key(column))
+        key = _header_key(column)
+        if key in ignored:
+            continue
+        target = SCHOOL_COLUMN.get(key)
         if target is None:
             unknown.append(str(column))
             continue
         mapping[column] = target
+        kept.append(column)
     if unknown:
         raise ValueError(f"{path.name} has unknown columns {unknown}")
-    renamed = frame.rename(columns=mapping)
+    renamed = frame.loc[:, kept].rename(columns=mapping)
     if renamed.columns.duplicated().any():
         names = renamed.columns[renamed.columns.duplicated()].tolist()
         raise ValueError(f"{path.name} repeats columns {names}")

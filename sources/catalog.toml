@@ -508,17 +508,15 @@ parser = "keystone_school"
 status = "stable"
 school_year = 2018
 
-# Stays in review (issue #8): "Difference in Number Scored From 2019" and
-# "Percent Reduction From 2019" are published comparison columns, not
-# proficiency cells, and storing them needs new columns on
-# assessment_result_school.
+# "Difference in Number Scored From 2019" and "Percent Reduction From 2019"
+# are published and not stored. Issue #26.
 [[document]]
 id = "keystone-school-2020"
 source_id = "keystone"
 source_url = "https://www.pa.gov/content/dam/copapwp-pagov/en/education/documents/data-and-reporting/keystones/2021%20keystone%20school%20level%20data.xlsx"
 page_url = "https://www.pa.gov/agencies/education/data-and-reporting/assessment-reporting"
 parser = "keystone_school"
-status = "review"
+status = "stable"
 school_year = 2020
 
 [[document]]
@@ -692,17 +690,15 @@ parser = "pssa_school"
 status = "stable"
 school_year = 2018
 
-# Stays in review (issue #8): "Difference in Number Scored From 2019" and
-# "Percent Reduction From 2019" are published comparison columns, not
-# proficiency cells, and storing them needs new columns on
-# assessment_result_school.
+# "Difference in Number Scored From 2019" and "Percent Reduction From 2019"
+# are published and not stored. Issue #26.
 [[document]]
 id = "pssa-school-2020"
 source_id = "pssa"
 source_url = "https://www.pa.gov/content/dam/copapwp-pagov/en/education/documents/data-and-reporting/pssa-and-ayp-results/2021%20pssa%20school%20level%20data.xlsx"
 page_url = "https://www.pa.gov/agencies/education/data-and-reporting/assessment-reporting"
 parser = "pssa_school"
-status = "review"
+status = "stable"
 school_year = 2020
 
 [[document]]
