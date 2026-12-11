@@ -164,7 +164,7 @@ def _retained_path(record: dict, data_dir: Path) -> Path | None:
     raw_root = (data_dir / "raw").resolve()
     try:
         resolved = candidate.resolve()
-    except OSError:
+    except (OSError, ValueError):
         return None
     if not resolved.is_file():
         return None

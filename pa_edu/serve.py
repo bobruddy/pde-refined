@@ -127,8 +127,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         table = match.group(1)
         root = self.root.resolve()
-        file = (self.root / f"{table}.parquet").resolve()
-        if file.parent != root or not file.is_file():
+        try:
+            file = (self.root / f"{table}.parquet").resolve()
+            present = file.parent == root and file.is_file()
+        except (OSError, ValueError):
+            present = False
+        if not present:
             self.send_error(404)
             return
         documents = documents_for(file, self.root.parent)
