@@ -172,7 +172,6 @@ def render_status(report: dict) -> str:
         _catalog_section(report.get("catalog") or {}),
         "<h2>Refined tables</h2>",
         _refined_section(report.get("refined") or {}),
-        '<p class="meta">Workbooks and raw extracts are not served here.</p>',
         "</body>",
         "</html>",
         "",
