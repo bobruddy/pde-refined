@@ -214,6 +214,8 @@ Same measures as `assessment_result`, plus `growth` when the school file publish
 
 School Keystone includes `school_year` 2014. That file publishes subject as `E`, `M`, or `S` (stored as `e`, `m`, `s`). It has no AUN column; `aun` is the one `school.aun` for that `school_number`.
 
+School Keystone and school PSSA for `school_year` 2020 publish `Difference in Number Scored From 2019` and `Percent Reduction From 2019`. Those two columns are not stored. The workbooks say 2021 results may not reflect representative samples of the schools' students, and that cross-year comparisons of proficiency are likely to be inaccurate.
+
 ### `act1_index`
 
 Grain `aun` × `school_year`. `check.GRAIN` enforces that key.

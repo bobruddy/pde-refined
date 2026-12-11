@@ -22,7 +22,14 @@ from pa_edu.parse_homeschool import parse_homeschool
 from pa_edu.parse_iep import parse_iep
 from pa_edu.parse_low_income import parse_low_income
 from pa_edu.parse_retax import parse_retax
-from pa_edu.parse_assessment import parse_keystone, parse_keystone_school, parse_pssa, parse_pssa_school
+from pa_edu.parse_assessment import (
+    SCHOOL_IGNORED_2020,
+    SCHOOL_OUTPUT,
+    parse_keystone,
+    parse_keystone_school,
+    parse_pssa,
+    parse_pssa_school,
+)
 from pa_edu.parse_chart import descriptions_from_text, titles_from_text
 from pa_edu.parse_gfb import parse_gfb
 from pa_edu.common import ROOT
@@ -1169,7 +1176,7 @@ def test_pssa_school_rejects_an_unknown_header(tmp_path: Path) -> None:
             "web": [
                 [
                     "AUN", "School Number", "County", "District Name", "School Name", "Subject", "Group", "Grade",
-                    "Number Scored", "Difference in Number Scored From 2019", "Percent Advanced", "Percent Proficient",
+                    "Number Scored", "Not a Published Column", "Percent Advanced", "Percent Proficient",
                     "Percent Basic", "Percent Below Basic",
                 ],
                 [112011103, "000007302", "Adams", "BERMUDIAN SPRINGS SD", "BERMUDIAN SPRINGS EL SCH", "Math", "All Students", "Total", 10, -4, 1, 2, 3, 4],
@@ -1177,7 +1184,7 @@ def test_pssa_school_rejects_an_unknown_header(tmp_path: Path) -> None:
         },
     )
     with pytest.raises(ValueError, match="unknown columns"):
-        parse_pssa_school(path, {"school_year": 2020, "document_id": "pssa-school-2020"})
+        parse_pssa_school(path, {"school_year": 2019, "document_id": "pssa-school-2019"})
 
 
 def test_pssa_school_rejects_two_data_sheets(tmp_path: Path) -> None:
@@ -1506,7 +1513,109 @@ def test_keystone_school_rejects_an_unknown_header(tmp_path: Path) -> None:
         },
     )
     with pytest.raises(ValueError, match="unknown columns"):
-        parse_keystone_school(path, {"school_year": 2020, "document_id": "key-2020"})
+        parse_keystone_school(path, {"school_year": 2021, "document_id": "key-2021"})
+
+
+def _school_2020_book(path: Path, sheet: str, extra: str | None = None) -> None:
+    header = [
+        "AUN", "School Number", "County", "District Name", "School Name", "Subject", "Group", "Grade",
+        "Number Scored", "Difference in Number Scored From 2019", "Percent Reduction From 2019",
+        "Percent Advanced", "Percent Proficient", "Percent Basic", "Percent Below Basic",
+    ]
+    scored = [112011103.0, "000007302", "ADAMS", "BERMUDIAN SPRINGS SD", "BERMUDIAN SPRINGS EL SCH", "English Language Arts", "All Students", 3, 93, -47, -0.34, 0, 38.7, 37.6, 15.1]
+    blank = [112015106.0, "000008471", "Adams", "ADAMS COUNTY TECHNICAL INSTITUTE", "ADAMS COUNTY TECHNICAL INSTITUTE", "Algebra I", "All Students", 11, 3, None, None, None, None, None, None]
+    if extra:
+        header.append(extra)
+        scored.append("x")
+        blank.append("x")
+    _save(
+        path,
+        {
+            sheet: [
+                ["2021 school results"],
+                ["Cross-year comparisons of proficiency are likely to be inaccurate"],
+                header,
+                scored,
+                blank,
+            ],
+        },
+    )
+
+
+def test_school_2020_ignores_only_the_two_comparison_columns(tmp_path: Path) -> None:
+    assert SCHOOL_IGNORED_2020 == (
+        "Difference in Number Scored From 2019",
+        "Percent Reduction From 2019",
+    )
+    parsers = (
+        (parse_keystone_school, "Sheet1", "keystone-school-2020"),
+        (parse_pssa_school, "web", "pssa-school-2020"),
+    )
+    for parse, sheet, document_id in parsers:
+        path = tmp_path / f"{document_id}.xlsx"
+        _school_2020_book(path, sheet)
+        frame = parse(path, {"school_year": 2020, "document_id": document_id})["assessment_result_school"]
+        assert list(frame.columns) == SCHOOL_OUTPUT
+        assert list(frame["document_id"]) == [document_id, document_id]
+        assert set(frame["school_year"]) == {2020}
+        scored = frame.iloc[0]
+        assert scored["aun"] == "112011103"
+        assert isinstance(scored["aun"], str)
+        assert scored["school_number"] == "7302"
+        assert isinstance(scored["school_number"], str)
+        assert scored["number_scored"] == 93
+        assert scored["pct_advanced"] == 0
+        assert not pd.isna(scored["pct_advanced"])
+        assert scored["pct_proficient"] == 38.7
+        blank = frame.iloc[1]
+        assert blank["aun"] == "112015106"
+        assert blank["school_number"] == "8471"
+        assert blank["number_scored"] == 3
+        assert pd.isna(blank["pct_advanced"])
+        assert pd.isna(blank["pct_proficient"])
+        assert pd.isna(blank["pct_basic"])
+        assert pd.isna(blank["pct_below_basic"])
+        assert blank["pct_advanced"] != 0
+        later = tmp_path / f"{document_id}-2021.xlsx"
+        _school_2020_book(later, sheet)
+        with pytest.raises(ValueError, match="unknown columns"):
+            parse(later, {"school_year": 2021, "document_id": document_id})
+        third = tmp_path / f"{document_id}-extra.xlsx"
+        _school_2020_book(third, sheet, extra="Participation Rate")
+        with pytest.raises(ValueError, match="unknown columns"):
+            parse(third, {"school_year": 2020, "document_id": document_id})
+
+
+def test_school_2020_has_one_entry_per_assessment_and_no_shared_grain(tmp_path: Path) -> None:
+    entries = [
+        entry
+        for entry in load_catalog(ROOT / "sources" / "catalog.toml")
+        if entry.status == "stable" and entry.school_year == 2020 and entry.parser in {"keystone_school", "pssa_school"}
+    ]
+    assert sorted(entry.id for entry in entries) == ["keystone-school-2020", "pssa-school-2020"]
+    cells = load_checks(ROOT / "sources" / "checks.toml")["assessment_school_cell"]
+    keystone_cells = [
+        cell for cell in cells if cell.get("assessment") == "keystone" and int(cell["school_year"]) == 2020
+    ]
+    pssa_cells = [
+        cell for cell in cells if cell.get("assessment", "pssa") == "pssa" and int(cell["school_year"]) == 2020
+    ]
+    assert len(keystone_cells) >= 3
+    assert len(pssa_cells) >= 3
+    frames = []
+    for parse, sheet, document_id, assessment in (
+        (parse_keystone_school, "Sheet1", "keystone-school-2020", "keystone"),
+        (parse_pssa_school, "web", "pssa-school-2020", "pssa"),
+    ):
+        path = tmp_path / f"{document_id}.xlsx"
+        _school_2020_book(path, sheet)
+        frame = parse(path, {"school_year": 2020, "document_id": document_id})["assessment_result_school"]
+        assert set(frame["assessment"]) == {assessment}
+        assert not frame.duplicated(GRAIN["assessment_result_school"]).any()
+        frames.append(frame)
+    both = pd.concat(frames, ignore_index=True)
+    assert not both.duplicated(GRAIN["assessment_result_school"]).any()
+    assert set(both["school_year"]) == {2020}
 
 
 def _keystone_2014_book(path: Path) -> None:
