@@ -27,8 +27,8 @@ from pa_edu.parse_chart import descriptions_from_text, titles_from_text
 from pa_edu.parse_gfb import parse_gfb
 from pa_edu.common import ROOT
 from pa_edu.refine import _fill_keystone_2014_aun, run
-from pa_edu.storage import load_index, store_bytes
-from pa_edu.catalog import CatalogEntry, load_catalog
+from pa_edu.storage import load_index, materialize, save_index, store_bytes
+from pa_edu.catalog import CatalogEntry, load_catalog, load_checks
 
 
 def _save(path: Path, sheets: dict[str, list[list]]) -> None:
@@ -682,6 +682,75 @@ def test_a_bad_workbook_names_the_catalog_entry(tmp_path: Path) -> None:
     )
     with pytest.raises(RuntimeError, match="gfb failed"):
         run(tmp_path / "data", catalog)
+
+
+def test_materialize_copies_catalog_status_onto_the_stored_file(tmp_path: Path, monkeypatch) -> None:
+    data = tmp_path / "data"
+    content = b"already downloaded"
+    downloaded = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url="https://example.test/keystone-2014.xlsx",
+        page_url="https://example.test/keystone",
+        parser="pending",
+        status="review",
+        school_year=2014,
+    )
+    index = load_index(data)
+    record = store_bytes(downloaded, content, data, index, "keystone-2014.xlsx")
+    record["extract_path"] = "extract/kept"
+    record["extract_code"] = "kept"
+    index["documents"][record["document_id"]] = record
+    save_index(data, index)
+    sha, raw_path, retrieved = record["sha256"], record["path"], record["retrieved_at"]
+
+    def fail_fetch(entry: CatalogEntry) -> None:
+        raise AssertionError(f"fetched {entry.id}")
+
+    monkeypatch.setattr("pa_edu.storage.fetch", fail_fetch)
+    promoted = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url="https://example.test/keystone-2014.xlsx",
+        page_url="https://example.test/keystone-promoted",
+        parser="keystone_school",
+        status="stable",
+        school_year=2014,
+    )
+    updated = materialize(promoted, data, load_index(data))
+    assert updated["status"] == "stable"
+    assert updated["parser"] == "keystone_school"
+    assert updated["page_url"] == "https://example.test/keystone-promoted"
+    assert updated["sha256"] == sha
+    assert updated["path"] == raw_path
+    assert updated["retrieved_at"] == retrieved
+    assert updated["extract_path"] == "extract/kept"
+    assert updated["extract_code"] == "kept"
+    assert Path(raw_path).read_bytes() == content
+    saved = load_index(data)
+    stored = saved["documents"][record["document_id"]]
+    assert stored["status"] == "stable"
+    assert stored["parser"] == "keystone_school"
+    assert stored["sha256"] == sha
+    assert stored["path"] == raw_path
+    assert saved["current"]["keystone-school-2014"] == record["document_id"]
+
+    demoted = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url="https://example.test/keystone-2014.xlsx",
+        page_url="https://example.test/keystone",
+        parser="keystone_school",
+        status="review",
+        school_year=2014,
+    )
+    again = materialize(demoted, data, load_index(data))
+    assert again["status"] == "review"
+    assert again["parser"] == "keystone_school"
+    assert again["sha256"] == sha
+    assert again["path"] == raw_path
+    assert Path(raw_path).read_bytes() == content
+    assert load_index(data)["documents"][record["document_id"]]["status"] == "review"
 
 
 def test_a_second_hash_keeps_the_first_file(tmp_path: Path) -> None:
@@ -1528,6 +1597,82 @@ def test_keystone_2014_school_cells_round_trip_from_the_workbook(tmp_path: Path)
         assert _assessment_school_cell(tables, index, cell) == []
     tables["assessment_result_school"].loc[2, "pct_advanced"] = 0
     assert _assessment_school_cell(tables, index, cells[2])
+
+
+def test_check_finds_keystone_2014_after_the_catalog_promotion(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "school.xlsx"
+    _keystone_2014_book(path)
+    data = tmp_path / "data"
+    entry = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url=path.as_uri(),
+        page_url=path.as_uri(),
+        parser="keystone_school",
+        status="review",
+        school_year=2014,
+    )
+    index = load_index(data)
+    record = store_bytes(entry, path.read_bytes(), data, index, path.name)
+    sha, raw_path = record["sha256"], record["path"]
+
+    def fail_fetch(item: CatalogEntry) -> None:
+        raise AssertionError(f"fetched {item.id}")
+
+    monkeypatch.setattr("pa_edu.storage.fetch", fail_fetch)
+    cells = [
+        cell
+        for cell in load_checks(ROOT / "sources" / "checks.toml")["assessment_school_cell"]
+        if cell.get("assessment") == "keystone" and int(cell["school_year"]) == 2014
+    ]
+    assert [cell["school_number"] for cell in cells] == ["7691", "7691", "5273"]
+    frame = parse_keystone_school(
+        Path(raw_path),
+        {"school_year": 2014, "document_id": record["document_id"]},
+    )["assessment_result_school"]
+    school = pd.DataFrame([
+        {"aun": "124150002", "school_number": "7691", "school_name": "21st Century Cyber CS"},
+        {"aun": "103020407", "school_number": "5273", "school_name": "A W Beattie Career Center"},
+    ])
+    tables = {"assessment_result_school": _fill_keystone_2014_aun(frame, school)}
+
+    def cell_errors(saved: dict) -> list[str]:
+        found: list[str] = []
+        for cell in cells:
+            found.extend(_assessment_school_cell(tables, saved, cell))
+        return found
+
+    before = cell_errors(load_index(data))
+    assert len(before) == 3
+    assert all("no Keystone school file for 2014" in error for error in before)
+
+    promoted = CatalogEntry(
+        id="keystone-school-2014",
+        source_id="keystone",
+        source_url=path.as_uri(),
+        page_url=path.as_uri(),
+        parser="keystone_school",
+        status="stable",
+        school_year=2014,
+    )
+    materialize(promoted, data, load_index(data))
+    saved = load_index(data)
+    stored = saved["documents"][record["document_id"]]
+    assert stored["status"] == "stable"
+    assert stored["sha256"] == sha
+    assert stored["path"] == raw_path
+    assert Path(raw_path).read_bytes() == path.read_bytes()
+    assert cell_errors(saved) == []
+
+    materialize(entry, data, load_index(data))
+    demoted = cell_errors(load_index(data))
+    assert demoted == [
+        "no Keystone school file for 2014 school 7691 e grade 011",
+        "no Keystone school file for 2014 school 7691 e grade total",
+        "no Keystone school file for 2014 school 5273 e grade 011",
+    ]
+    assert stored["sha256"] == load_index(data)["documents"][record["document_id"]]["sha256"]
+    assert raw_path == load_index(data)["documents"][record["document_id"]]["path"]
 
 
 def test_keystone_school_cell_round_trips_from_the_workbook(tmp_path: Path) -> None:

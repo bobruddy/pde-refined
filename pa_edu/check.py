@@ -543,7 +543,10 @@ def _assessment_school_cell(tables, index, cell) -> list[str]:
     record = _record(index, parser_name, int(cell["school_year"]))
     name = "PSSA" if assessment == "pssa" else "Keystone"
     if record is None:
-        return [f"no {name} school file for {cell['school_year']}"]
+        return [
+            f"no {name} school file for {cell['school_year']} "
+            f"school {cell['school_number']} {cell['subject']} grade {cell['grade']}"
+        ]
     path = Path(record["path"])
     sheet = _school_sheet(path)
     if sheet is None:
