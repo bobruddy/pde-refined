@@ -170,7 +170,7 @@ Grain `aun` × `school_number` × `school_year` × `gender` × `grade_code`. `ch
 
 Sum `enrollment` only within one gender, or across genders when the question is the same headcount split by Female and Male. Adding the result to `enrollment` counts the students twice. `school_name`, `lea_name`, `lea_type`, and `county` are the values printed on that file.
 
-`school_year` is the catalog year of the enrollment file. `document_id` is that file.
+`school_year` is the catalog year of the enrollment file. The first year in this table is 2011. `document_id` is that file.
 
 ### `enrollment_race`
 

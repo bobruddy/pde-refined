@@ -317,6 +317,188 @@ def test_enrollment_grain_and_total_row(tmp_path: Path) -> None:
     assert parsed["enrollment_race"]["enrollment"].sum() == frame.groupby("grade_code")["enrollment"].sum().sum()
 
 
+def test_enrollment_gender_accepts_the_oxford_comma_sheet(tmp_path: Path) -> None:
+    book = tmp_path / "enrollment public schools 2011-12.xlsx"
+    junk = ["title"]
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "012", "EUG"]
+    gender_header = [*header[:6], "Student Gender Code", "012", "EUG", "Total"]
+    _save(
+        book,
+        {
+            "LEA and School": [
+                junk, junk, junk, junk, header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", 146, 0],
+            ],
+            "LEA, School, and Gender": [
+                junk, junk, junk, junk, gender_header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "F", 98, 0],
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "M", 48, 0],
+            ],
+        },
+    )
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    parsed = parse_enrollment(book, {"school_year": 2011, "document_id": "enrollment-2011"})
+    gender = parsed["enrollment_gender"]
+    assert set(gender["gender"]) == {"F", "M"}
+    assert set(gender["grade_code"]) == {"012", "eug"}
+    female = gender.loc[(gender["gender"] == "F") & (gender["grade_code"] == "012")].iloc[0]
+    assert int(female["enrollment"]) == 98
+    assert female["school_number"] == "7691"
+    assert int(female["school_year"]) == 2011
+    assert set(gender["document_id"]) == {"enrollment-2011"}
+    assert gender["enrollment"].sum() == parsed["enrollment"]["enrollment"].sum()
+    assert not gender.duplicated(["aun", "school_number", "school_year", "gender", "grade_code"]).any()
+
+
+def test_enrollment_gender_keeps_the_2012_total_out_of_the_grades(tmp_path: Path) -> None:
+    book = tmp_path / "enrollment-2012.xlsx"
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "006", "012"]
+    gender_header = [*header[:6], "Student Gender Code", "006", "012", "Student ID"]
+    _save(
+        book,
+        {
+            "LEA and School": [
+                header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", 34, 122],
+            ],
+            "LEA, School, and Gender": [
+                gender_header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "F", 21, 88, 109],
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "M", 13, 34, 47],
+            ],
+        },
+    )
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    parsed = parse_enrollment(book, {"school_year": 2012, "document_id": "enrollment-2012"})
+    gender = parsed["enrollment_gender"]
+    assert set(gender["grade_code"]) == {"006", "012"}
+    female = gender.loc[(gender["gender"] == "F") & (gender["grade_code"] == "006")].iloc[0]
+    assert int(female["enrollment"]) == 21
+    assert gender["enrollment"].sum() == parsed["enrollment"]["enrollment"].sum()
+
+
+def test_enrollment_gender_rejects_an_unknown_header(tmp_path: Path) -> None:
+    book = tmp_path / "enrollment.xlsx"
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "012"]
+    gender_header = [*header[:6], "Student Gender Code", "012", "Notes"]
+    _save(
+        book,
+        {
+            "LEA and School": [
+                header,
+                [101260303, "Albert Gallatin Area SD", "SD", "Fayette", "1", "One", 5],
+            ],
+            "LEA, School and Gender": [
+                gender_header,
+                [101260303, "Albert Gallatin Area SD", "SD", "Fayette", "1", "One", "F", 5, 1],
+            ],
+        },
+    )
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    with pytest.raises(ValueError, match="unknown columns") as error:
+        parse_enrollment(book, {"school_year": 2014, "document_id": "enrollment-test"})
+    assert "Notes" in str(error.value)
+    assert "LEA, School and Gender" in str(error.value)
+
+
+def test_enrollment_gender_sheet_missing_raises_for_2011_on(tmp_path: Path) -> None:
+    book = tmp_path / "enrollment public schools 2013-14.xlsx"
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "012"]
+    _save(
+        book,
+        {
+            "LEA and School": [
+                header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", 10],
+            ],
+            "Gender": [
+                header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", 10],
+            ],
+        },
+    )
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    with pytest.raises(ValueError, match="enrollment public schools 2013-14.xlsx") as error:
+        parse_enrollment(book, {"school_year": 2013, "document_id": "enrollment-2013"})
+    message = str(error.value)
+    assert "LEA, School and Gender" in message
+    assert "LEA, School, and Gender" in message
+
+
+def test_enrollment_before_2011_allows_a_missing_gender_sheet(tmp_path: Path) -> None:
+    book = tmp_path / "enrollment-2010.xlsx"
+    junk = ["title"]
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "012"]
+    _save(
+        book,
+        {
+            "School": [
+                junk, junk, junk, junk, header,
+                [101260303, "Albert Gallatin Area SD", "SD", "Fayette", "1", "One", 5],
+            ],
+        },
+    )
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    parsed = parse_enrollment(book, {"school_year": 2010, "document_id": "enrollment-2010"})
+    assert parsed["enrollment_gender"].empty
+    assert int(parsed["enrollment"].iloc[0]["enrollment"]) == 5
+    assert set(parsed["enrollment"]["school_year"]) == {2010}
+
+
+def test_enrollment_gender_check_reads_the_oxford_comma_sheet(tmp_path: Path) -> None:
+    from pa_edu.check import _enrollment_gender_cell
+    from pa_edu.parse_enrollment import parse_enrollment
+
+    book = tmp_path / "enrollment public schools 2011-12.xlsx"
+    junk = ["title"]
+    header = ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "012"]
+    gender_header = [*header[:6], "Student Gender Code", "012"]
+    _save(
+        book,
+        {
+            "LEA and School": [
+                junk, junk, junk, junk, header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", 146],
+            ],
+            "LEA, School, and Gender": [
+                junk, junk, junk, junk, gender_header,
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "F", 98],
+                [124150002, "21st Century Cyber CS", "CS", "Chester", "7691", "21st Century Cyber CS", "M", 48],
+            ],
+        },
+    )
+    parsed = parse_enrollment(book, {"school_year": 2011, "document_id": "enrollment-2011"})
+    index = {
+        "current": {"enrollment-2011": "enrollment-2011"},
+        "documents": {
+            "enrollment-2011": {
+                "parser": "enrollment",
+                "status": "stable",
+                "school_year": 2011,
+                "path": str(book),
+                "catalog_id": "enrollment-2011",
+            }
+        },
+    }
+    cell = {
+        "aun": "124150002",
+        "school_number": "7691",
+        "school_year": 2011,
+        "gender": "F",
+        "grade_code": "012",
+    }
+    tables = {"enrollment_gender": parsed["enrollment_gender"]}
+    assert _enrollment_gender_cell(tables, index, cell) == []
+    mask = (tables["enrollment_gender"]["gender"] == "F") & (tables["enrollment_gender"]["grade_code"] == "012")
+    tables["enrollment_gender"].loc[mask, "enrollment"] = 1
+    assert "1 in parquet and 98 in the workbook" in _enrollment_gender_cell(tables, index, cell)[0]
+
+
 def test_race_omits_suppressed_cells_and_blank_twins(tmp_path: Path) -> None:
     book = tmp_path / "enrollment.xlsx"
     header = ["AUN", "LEA Name", "LEA Type", "County", "Race", "001", "012"]
@@ -332,6 +514,11 @@ def test_race_omits_suppressed_cells_and_blank_twins(tmp_path: Path) -> None:
                 ["101260303", "Albert Gallatin Area SD", "SD", "Fayette", "White", "3^", 4],
                 ["101260303", "Albert Gallatin Area SD", "SD", "Fayette", "White", 0, 0],
                 ["101260303", "Albert Gallatin Area SD", "SD", "Fayette", "Asian", "*", 0],
+            ],
+            "LEA, School and Gender": [
+                ["AUN", "LEA Name", "LEA Type", "County", "School Number", "School Name", "Student Gender Code", "001", "012"],
+                ["101260303", "Albert Gallatin Area SD", "SD", "Fayette", "1", "One", "F", 5, 4],
+                ["101260303", "Albert Gallatin Area SD", "SD", "Fayette", "1", "One", "M", 0, 0],
             ],
         },
     )

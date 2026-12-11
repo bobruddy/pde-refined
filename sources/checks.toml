@@ -49,6 +49,70 @@ aun = "124150002"
 school_number = "7691"
 grade_code = "012"
 
+# 21st Century Cyber CS, school 7691, on the gender sheet.
+[[enrollment_gender_cell]]
+school_year = 2011
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2011
+aun = "124150002"
+school_number = "7691"
+gender = "M"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2011
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "012"
+
+[[enrollment_gender_cell]]
+school_year = 2012
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2012
+aun = "124150002"
+school_number = "7691"
+gender = "M"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2012
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "012"
+
+[[enrollment_gender_cell]]
+school_year = 2013
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2013
+aun = "124150002"
+school_number = "7691"
+gender = "M"
+grade_code = "006"
+
+[[enrollment_gender_cell]]
+school_year = 2013
+aun = "124150002"
+school_number = "7691"
+gender = "F"
+grade_code = "012"
+
 [[act1_cell]]
 school_year = 2024
 aun = "101260303"
