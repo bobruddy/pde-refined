@@ -28,6 +28,7 @@ FACT_TABLES = [
     "enrollment_gender",
     "enrollment_race",
     "enrollment_low_income",
+    "enrollment_low_income_school",
     "enrollment_iep",
     "assessment_result",
     "assessment_result_school",
@@ -53,6 +54,7 @@ GRAIN = {
     "enrollment_gender": ["aun", "school_number", "school_year", "gender", "grade_code"],
     "enrollment_race": ["aun", "school_year", "race", "grade_code"],
     "enrollment_low_income": ["aun", "school_year"],
+    "enrollment_low_income_school": ["aun", "school_number", "school_year"],
     "enrollment_iep": ["aun", "school_year"],
     "assessment_result": [
         "aun", "school_year", "assessment", "subject", "grade", "student_group",
@@ -195,6 +197,8 @@ def _cells(tables: dict[str, pd.DataFrame], index: dict, checks: dict) -> list[s
         errors.extend(_homeschool_cell(tables, index, cell))
     for cell in checks.get("low_income_cell", []):
         errors.extend(_low_income_cell(tables, index, cell))
+    for cell in checks.get("low_income_school_cell", []):
+        errors.extend(_low_income_school_cell(tables, index, cell))
     for cell in checks.get("iep_cell", []):
         errors.extend(_iep_cell(tables, index, cell))
     for cell in checks.get("cohort_grad_cell", []):
@@ -1456,6 +1460,72 @@ def _low_income_cell(tables: dict[str, pd.DataFrame], index: dict, cell: dict) -
             f"and {source_count} in the workbook"
         ]
     return []
+
+
+def _low_income_school_cell(tables: dict[str, pd.DataFrame], index: dict, cell: dict) -> list[str]:
+    """Re-read one school cell from the workbook and compare it to the parquet."""
+    record = _record(index, "low_income", int(cell["school_year"]))
+    if record is None:
+        return [f"no low-income file for {cell['school_year']}"]
+    path = Path(record["path"])
+    from pa_edu.parse_low_income import count_cell, percent_cell, school_layout
+
+    try:
+        sheet, header_index, columns, raw = school_layout(path, record)
+    except ValueError as error:
+        return [str(error)]
+    data = raw.iloc[header_index + 1 :]
+    aun = as_code(data.iloc[:, columns["aun"]], 9)
+    school = _school_number(data.iloc[:, columns["school_number"]])
+    matched = data.loc[(aun == cell["aun"]) & (school == cell["school_number"])]
+    label = f"{cell['aun']} school {cell['school_number']} {cell['school_year']}"
+    if len(matched) != 1:
+        return [f"low income school {label} matched {len(matched)} workbook rows on {record['catalog_id']}"]
+    source_row = matched.iloc[0]
+    year = int(cell["school_year"])
+    expected = {
+        "pct_low_income": percent_cell(source_row.iloc[columns["pct_low_income"]], year, path, sheet),
+    }
+    for field in ("total_enrollment", "low_income_enrollment"):
+        if field in columns:
+            expected[field] = count_cell(source_row.iloc[columns[field]], path, sheet, field)
+    fact = _match(
+        tables["enrollment_low_income_school"],
+        {
+            "aun": cell["aun"],
+            "school_number": cell["school_number"],
+            "school_year": year,
+        },
+    )
+    if fact.empty:
+        return [f"low income school {label} is missing from parquet"]
+    if len(fact) != 1:
+        return [f"low income school {label} matched {len(fact)} parquet rows"]
+    stored = fact.iloc[0]
+    errors = []
+    for field, source in expected.items():
+        if not _same_cell(stored[field], source):
+            errors.append(
+                f"low income school {field} for {label} is {stored[field]} in parquet and {source} in the workbook"
+            )
+    return errors
+
+
+def _same_cell(found, source) -> bool:
+    found_missing = _missing_number(found)
+    source_missing = _missing_number(source)
+    if found_missing or source_missing:
+        return found_missing and source_missing
+    return abs(float(found) - float(source)) <= 0.0001
+
+
+def _missing_number(value) -> bool:
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except TypeError:
+        return False
 
 
 def _iep_cell(tables: dict[str, pd.DataFrame], index: dict, cell: dict) -> list[str]:
