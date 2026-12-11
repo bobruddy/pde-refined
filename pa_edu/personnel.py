@@ -36,7 +36,7 @@ from pa_edu.extract import ensure_extract, use_extract
 from pa_edu.personnel_layouts import CANONICAL_FIELDS, LAYOUTS, LEA_TYPE_CODES, YEAR_LAYOUT
 from pa_edu.refine import COLUMNS, PERSONNEL_TABLES, SORT, write_documents
 from pa_edu.status import public_error, record_run
-from pa_edu.storage import load_index, materialize, store_bytes
+from pa_edu.storage import _adopt_catalog, load_index, materialize, store_bytes
 
 PERSONNEL_PAGE = (
     "https://www.pa.gov/agencies/education/data-and-reporting/school-staff/"
@@ -371,7 +371,7 @@ def _personnel_record(school_year: int, url: str, data_dir: Path, index: dict) -
     )
     current = index["current"].get(entry.id)
     if current and Path(index["documents"][current]["path"]).is_file():
-        record = index["documents"][current]
+        record = _adopt_catalog(entry, data_dir, index, index["documents"][current])
     else:
         legacy = _legacy_staff_file(data_dir, url)
         if legacy.is_file() and legacy.stat().st_size > 0:

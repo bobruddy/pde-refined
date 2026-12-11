@@ -37,9 +37,33 @@ def save_index(data_dir: Path, index: dict) -> None:
 def materialize(entry: CatalogEntry, data_dir: Path, index: dict) -> dict:
     current = index["current"].get(entry.id)
     if current and _file_ok(index["documents"][current]):
-        return index["documents"][current]
+        return _adopt_catalog(entry, data_dir, index, index["documents"][current])
     content, filename = fetch(entry)
     return store_bytes(entry, content, data_dir, index, filename)
+
+
+def _catalog_values(entry: CatalogEntry) -> dict:
+    return {
+        "catalog_id": entry.id,
+        "source_id": entry.source_id,
+        "source_url": entry.source_url,
+        "page_url": entry.page_url,
+        "school_year": entry.school_year,
+        "span": entry.span,
+        "parser": entry.parser,
+        "status": entry.status,
+    }
+
+
+def _adopt_catalog(entry: CatalogEntry, data_dir: Path, index: dict, record: dict) -> dict:
+    """Copy catalog-owned fields onto a stored file. Bytes, hash, and path stay."""
+    values = _catalog_values(entry)
+    if all(record.get(key) == value for key, value in values.items()):
+        return record
+    updated = {**record, **values}
+    index["documents"][updated["document_id"]] = updated
+    save_index(data_dir, index)
+    return updated
 
 
 def store_bytes(

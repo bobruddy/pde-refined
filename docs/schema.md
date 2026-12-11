@@ -212,6 +212,8 @@ Same measures as `assessment_result`, plus `growth` when the school file publish
 
 `school_year` is the catalog year of the school assessment file. `document_id` is that file.
 
+School Keystone includes `school_year` 2014. That file publishes subject as `E`, `M`, or `S` (stored as `e`, `m`, `s`). It has no AUN column; `aun` is the one `school.aun` for that `school_number`.
+
 ### `act1_index`
 
 Grain `aun` × `school_year`. `check.GRAIN` enforces that key.

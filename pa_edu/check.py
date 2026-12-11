@@ -13,6 +13,7 @@ from pa_edu.parse_homeschool import home_education_table
 from pa_edu.parse_act1 import YEAR_COLUMN
 from pa_edu.common import DATA_DIR, ROOT
 from pa_edu.status import public_error, record_run
+from pa_edu.parse_assessment import _subject, read_keystone_2014_school
 from pa_edu.parse_enrollment import _grade_label
 from pa_edu.storage import load_index
 
@@ -506,18 +507,18 @@ _SCHOOL_SUBJECT = {
     "literature": "literature",
 }
 _SCHOOL_MEASURE = {
-    "number_scored": ["number scored"],
-    "pct_advanced": ["% advanced", "percent advanced"],
-    "pct_proficient": ["% proficient", "percent proficient"],
-    "pct_basic": ["% basic", "percent basic"],
-    "pct_below_basic": ["% below basic", "percent below basic"],
+    "number_scored": ["number scored", "n scored"],
+    "pct_advanced": ["% advanced", "percent advanced", "pct. advanced"],
+    "pct_proficient": ["% proficient", "percent proficient", "pct. proficient"],
+    "pct_basic": ["% basic", "percent basic", "pct. basic"],
+    "pct_below_basic": ["% below basic", "percent below basic", "pct. below basic"],
     "pct_proficient_and_above": [
         "percent proficient and above",
         "% advanced/proficient",
         "% proficient and above",
         "percent advanced/proficient",
     ],
-    "growth": ["growth**"],
+    "growth": ["growth**", "growth"],
 }
 _SCHOOL_COUNT = {"number_scored"}
 _SCHOOL_COPIED = [
@@ -542,30 +543,55 @@ def _assessment_school_cell(tables, index, cell) -> list[str]:
     record = _record(index, parser_name, int(cell["school_year"]))
     name = "PSSA" if assessment == "pssa" else "Keystone"
     if record is None:
-        return [f"no {name} school file for {cell['school_year']}"]
+        return [
+            f"no {name} school file for {cell['school_year']} "
+            f"school {cell['school_number']} {cell['subject']} grade {cell['grade']}"
+        ]
     path = Path(record["path"])
     sheet = _school_sheet(path)
     if sheet is None:
-        return [f"{record['catalog_id']} has no school sheet"]
-    frame = read_headed(path, sheet, 0)
+        found = read_keystone_2014_school(path)
+        if found is None:
+            return [f"{record['catalog_id']} has no school sheet"]
+        frame = found[1]
+    else:
+        frame = read_headed(path, sheet, 0)
     columns = {_header_key(column): column for column in frame.columns}
-    needed = ["aun", "school number", "subject", "group", "grade"]
-    missing = [header for header in needed if header not in columns]
-    if missing:
-        return [f"{record['catalog_id']} is missing {missing}"]
     frame = frame.copy()
-    frame["aun"] = as_code(frame[columns["aun"]], 9)
-    frame["school_number"] = _published_school_number(frame[columns["school number"]])
-    frame["subject"] = frame[columns["subject"]].map(_school_subject)
-    frame["grade"] = frame[columns["grade"]].map(_school_grade)
-    frame["student_group"] = frame[columns["group"]].map(lambda value: as_text(value) or "")
-    source = frame.loc[
-        (frame["aun"] == cell["aun"])
-        & (frame["school_number"] == cell["school_number"])
-        & (frame["subject"] == cell["subject"])
-        & (frame["grade"] == cell["grade"])
-        & (frame["student_group"] == cell["student_group"])
-    ]
+    if "aun" in columns:
+        needed = ["aun", "school number", "subject", "group", "grade"]
+        missing = [header for header in needed if header not in columns]
+        if missing:
+            return [f"{record['catalog_id']} is missing {missing}"]
+        frame["aun"] = as_code(frame[columns["aun"]], 9)
+        frame["school_number"] = _published_school_number(frame[columns["school number"]])
+        frame["subject"] = frame[columns["subject"]].map(_school_subject)
+        frame["grade"] = frame[columns["grade"]].map(_school_grade)
+        frame["student_group"] = frame[columns["group"]].map(lambda value: as_text(value) or "")
+        source = frame.loc[
+            (frame["aun"] == cell["aun"])
+            & (frame["school_number"] == cell["school_number"])
+            & (frame["subject"] == cell["subject"])
+            & (frame["grade"] == cell["grade"])
+            & (frame["student_group"] == cell["student_group"])
+        ]
+    elif "schl" in columns:
+        needed = ["schl", "subject", "student_group_name", "grade"]
+        missing = [header for header in needed if header not in columns]
+        if missing:
+            return [f"{record['catalog_id']} is missing {missing}"]
+        frame["school_number"] = _published_school_number(frame[columns["schl"]])
+        frame["subject"] = frame[columns["subject"]].map(_subject)
+        frame["grade"] = frame[columns["grade"]].map(_school_grade)
+        frame["student_group"] = frame[columns["student_group_name"]].map(lambda value: as_text(value) or "")
+        source = frame.loc[
+            (frame["school_number"] == cell["school_number"])
+            & (frame["subject"] == cell["subject"])
+            & (frame["grade"] == cell["grade"])
+            & (frame["student_group"] == cell["student_group"])
+        ]
+    else:
+        return [f"{record['catalog_id']} is missing ['aun', 'school number']"]
     label = (
         f"{name} school {cell['aun']} {cell['school_number']} {cell['subject']} "
         f"grade {cell['grade']} {cell['student_group']}"
@@ -595,6 +621,8 @@ def _assessment_school_cell(tables, index, cell) -> list[str]:
                 errors.append(f"{label} {field} is {found} in parquet and the workbook has no column")
             continue
         source_value = source.iloc[0][header]
+        if isinstance(source_value, str):
+            source_value = pd.to_numeric(pd.Series([source_value]), errors="coerce").iloc[0]
         found = fact.iloc[0][field]
         tolerance = 0.0 if field in _SCHOOL_COUNT else 0.05
         if not _same_number(found, source_value, tolerance):

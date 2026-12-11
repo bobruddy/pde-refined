@@ -109,6 +109,37 @@ subject = "ela"
 grade = "total"
 student_group = "All Students"
 
+# 21st Century Cyber CS. The 2014 Keystone school file has no AUN. Subject E
+# is stored as e. Pct. Advanced is 8.06, Pct. Proficient is 71.77, and N Scored is 124.
+[[assessment_school_cell]]
+school_year = 2014
+aun = "124150002"
+school_number = "7691"
+assessment = "keystone"
+subject = "e"
+grade = "011"
+student_group = "All Students"
+
+# Same school, Total row. Growth is the PVAAS score 81.
+[[assessment_school_cell]]
+school_year = 2014
+aun = "124150002"
+school_number = "7691"
+assessment = "keystone"
+subject = "e"
+grade = "total"
+student_group = "All Students"
+
+# A W Beattie Career Center. N Scored is 7 and the percent cells are IS.
+[[assessment_school_cell]]
+school_year = 2014
+aun = "103020407"
+school_number = "5273"
+assessment = "keystone"
+subject = "e"
+grade = "011"
+student_group = "All Students"
+
 [[assessment_school_cell]]
 school_year = 2024
 aun = "112011103"

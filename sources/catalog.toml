@@ -454,16 +454,15 @@ parser = "keystone"
 status = "stable"
 school_year = 2024
 
-# No AUN. The first column is Schl, subject is a one-letter code, suppression
-# is the text IS, and Growth is a PVAAS score. Do not match a district name
-# onto an AUN.
+# No AUN column. Schl is the school number; aun is the unique school.aun for
+# that number. Subject stays the published letter. Issue #7.
 [[document]]
 id = "keystone-school-2014"
 source_id = "keystone"
 source_url = "https://www.pa.gov/content/dam/copapwp-pagov/en/education/documents/data-and-reporting/keystones/2015%20keystone%20exam%20school%20level%20data.xlsx"
 page_url = "https://www.pa.gov/agencies/education/data-and-reporting/assessment-reporting"
 parser = "keystone_school"
-status = "review"
+status = "stable"
 school_year = 2014
 
 [[document]]
