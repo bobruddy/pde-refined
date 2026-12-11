@@ -875,8 +875,7 @@ parser = "iep"
 status = "stable"
 
 # Public schools percent low income (economically disadvantaged), LEA grain.
-# 2005–2007 are school-percent only (no LEA headcount sheet) — keep as review.
-
+# Stays in review (issue #10): "0506 Public Sch % Low Income" is a school Percent on a 0–100 scale, with no LEA enrollment counts, so the rows cannot be stored on aun × school_year.
 [[document]]
 id = "low-income-2005"
 source_id = "low_income"
@@ -886,6 +885,7 @@ parser = "low_income"
 status = "review"
 school_year = 2005
 
+# Stays in review (issue #10): "0607 Public Sch % Low Income" is a school Low Income Percent on a 0–100 scale, with no LEA enrollment counts, so the rows cannot be stored on aun × school_year.
 [[document]]
 id = "low-income-2006"
 source_id = "low_income"
@@ -895,6 +895,7 @@ parser = "low_income"
 status = "review"
 school_year = 2006
 
+# Stays in review (issue #10): "0708 Public Sch % Low Income" is a school Percent of Enrollment From Low-Income Families on a 0–100 scale, with no LEA enrollment counts, so the rows cannot be stored on aun × school_year.
 [[document]]
 id = "low-income-2007"
 source_id = "low_income"
