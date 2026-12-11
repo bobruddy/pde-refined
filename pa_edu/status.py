@@ -108,17 +108,44 @@ def git_sha() -> str | None:
 
 def catalog_posture(catalog_path: Path | None = None) -> dict:
     path = catalog_path or (ROOT / "sources" / "catalog.toml")
-    entries = load_catalog(path)
-    counts: dict[str, dict[str, int | str]] = {}
-    for entry in entries:
-        row = counts.setdefault(entry.source_id, {"source_id": entry.source_id, "stable": 0, "review": 0})
-        row[entry.status] = int(row[entry.status]) + 1
-    sources = [counts[key] for key in sorted(counts)]
+    grouped: dict[str, list] = {}
+    for entry in load_catalog(path):
+        grouped.setdefault(entry.source_id, []).append(entry)
+    sources = []
+    for source_id in sorted(grouped):
+        rows = grouped[source_id]
+        sources.append({
+            "source_id": source_id,
+            "stable": sum(entry.status == "stable" for entry in rows),
+            "review": sum(entry.status == "review" for entry in rows),
+            "pages": _source_pages(rows),
+        })
     return {
-        "stable": sum(int(row["stable"]) for row in sources),
-        "review": sum(int(row["review"]) for row in sources),
+        "stable": sum(row["stable"] for row in sources),
+        "review": sum(row["review"] for row in sources),
         "sources": sources,
     }
+
+
+def _source_pages(entries: list) -> list[dict[str, str]]:
+    """One ``{url, label}`` per distinct page, sorted by URL.
+
+    ``label`` is the school year when every entry for that page has one
+    (the earliest, when a page covers more than one year). Otherwise it
+    is the page URL.
+    """
+    grouped: dict[str, list] = {}
+    for entry in entries:
+        grouped.setdefault(entry.page_url, []).append(entry)
+    pages = []
+    for url in sorted(grouped):
+        years = [entry.school_year for entry in grouped[url]]
+        if years and all(year is not None for year in years):
+            label = str(min(years))
+        else:
+            label = url
+        pages.append({"url": url, "label": label})
+    return pages
 
 
 def refined_inventory(refined: Path) -> dict:
@@ -237,20 +264,63 @@ def _catalog_section(catalog: dict) -> str:
     stable = catalog.get("stable", 0)
     review = catalog.get("review", 0)
     rows = []
+    dialogs = []
     for source in catalog.get("sources") or []:
+        cell, dialog = _source_cell(source)
+        if dialog:
+            dialogs.append(dialog)
         rows.append(
             "<tr>"
-            f"<td>{_text(source.get('source_id'))}</td>"
+            f"<td>{cell}</td>"
             f"<td class=\"num\">{_text(source.get('stable'))}</td>"
             f"<td class=\"num\">{_text(source.get('review'))}</td>"
             "</tr>"
         )
     body = "".join(rows)
+    script = f"<script>\n{_PAGE_SCRIPT}\n</script>" if dialogs else ""
     return (
         f"<p>{stable} stable, {review} review.</p>"
         '<div class="wrap"><table><thead><tr><th>Source</th><th class="num">Stable</th>'
         f'<th class="num">Review</th></tr></thead><tbody>{body}</tbody></table></div>'
+        + "".join(dialogs)
+        + script
     )
+
+
+def _source_cell(source: dict) -> tuple[str, str]:
+    """Source name, plus a dialog when the source has more than one page."""
+    name = _text(source.get("source_id"))
+    pages = [page for page in (source.get("pages") or []) if isinstance(page, dict)]
+    if len(pages) == 1:
+        return _page_link(pages[0].get("url"), name), ""
+    if len(pages) > 1:
+        dialog_id = _dialog_id(str(source.get("source_id") or ""))
+        items = "".join(
+            "<li>" + _page_link(page.get("url"), _text(page.get("label"))) + "</li>"
+            for page in pages
+        )
+        button = (
+            f'<button type="button" class="pages" data-pages="{html.escape(dialog_id)}">'
+            f"{name}</button>"
+        )
+        dialog = (
+            f'<dialog id="{html.escape(dialog_id)}">'
+            f"<ul>{items}</ul>"
+            '<form method="dialog"><button type="submit">Close</button></form>'
+            "</dialog>"
+        )
+        return button, dialog
+    return name, ""
+
+
+def _page_link(url: object, text: str) -> str:
+    href = html.escape(str(url or ""))
+    return f'<a href="{href}" target="_blank" rel="noopener noreferrer">{text}</a>'
+
+
+def _dialog_id(source_id: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "-", source_id).strip("-")
+    return f"pages-{safe or 'source'}"
 
 
 def _refined_section(refined: dict) -> str:
@@ -471,4 +541,22 @@ th { font-weight: 600; }
 code { font-size: 0.92em; }
 a { color: #1d4ed8; }
 ul.errors { padding-left: 1.2rem; }
+button.pages { background: none; border: 0; padding: 0; color: #1d4ed8;
+               font: inherit; cursor: pointer; text-decoration: underline; }
+dialog { border: 1px solid #e7e5e4; border-radius: 6px; padding: 1rem 1.1rem;
+         max-width: 36rem; }
+dialog ul { margin: 0.2rem 0 0.8rem; padding-left: 1.2rem; }
+dialog form { margin: 0; }
 """
+
+
+# Opens a dialog with showModal so Escape closes it. The link list is already
+# in the HTML, so it does not depend on this script.
+_PAGE_SCRIPT = """
+document.querySelectorAll("button.pages").forEach(function (button) {
+  button.addEventListener("click", function () {
+    var dialog = document.getElementById(button.getAttribute("data-pages"));
+    if (dialog) dialog.showModal();
+  });
+});
+""".strip()
