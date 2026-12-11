@@ -1,6 +1,6 @@
 # pde-refined deployment
 
-The data service runs in Docker on `docker09`, built by Jenkins on the `education` agent. It serves refined parquet, a status page, and the downloadable `pde.duckdb`. The website (`bobruddy/pa_education_data`) has its own container `pde-data` on :8091. Nothing here starts, stops, or reads it.
+The data service runs in Docker on `docker09`, built by Jenkins on the `education` agent. It serves refined parquet, a table browser, `/sources/<table>.zip` for the original workbooks of that table, a status page, and the downloadable `pde.duckdb`. Nothing else under `data/raw` is served. The website (`bobruddy/pa_education_data`) has its own container `pde-data` on :8091. Nothing here starts, stops, or reads it.
 
 ## Three environments
 
