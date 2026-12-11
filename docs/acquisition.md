@@ -22,6 +22,8 @@
 
 `review` is downloaded and, when it is a workbook, extracted. It is not parsed. A new or moved header stays `review` until a parser rule and a check exist.
 
+A parser raises on an unknown layout, `check` reports an error, a catalog entry has to be left in `review`, or a refresh run fails on data it cannot interpret. Open one GitHub issue per distinct cause. Put the catalog id or check message, the file or document id, the exact error text, and the PDE source URL in the body. Keep the entry in `review` (or the failing check red) until the issue's handling code lands. Reference the issue number in a comment next to the `review` entry in `sources/catalog.toml`. Closing the issue requires either a parser rule plus a `sources/checks.toml` cell and test, or an explicit decision recorded in the issue to leave the file in `review`.
+
 ## Raw cache
 
 `python -m pa_edu.refine` walks the catalog. For each id, `materialize` returns the file already stored for that id when the bytes are still on disk. A missing file is fetched and saved at:

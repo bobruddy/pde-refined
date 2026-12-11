@@ -12,6 +12,7 @@ One `[[document]]` per known file: `id`, `source_id`, `source_url`, `page_url`, 
 
 - `stable` → `refine` downloads (if needed) and parses.
 - `review` → download only; do not parse into facts.
+- A new `review` entry must carry a catalog comment with the reason and the issue number.
 - Add the PDE index page to `pa_edu.discover.PAGES` so uncataloged links surface.
 
 ## Parsers (`pa_edu/parse_*.py`)
